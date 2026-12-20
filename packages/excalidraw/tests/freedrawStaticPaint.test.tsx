@@ -404,6 +404,20 @@ describe("static canvas while the view moves over a crowded scene", () => {
     settle(500);
   });
 
+  it("paints in full on every move when told not to move a picture", () => {
+    window.EXCALIDRAW_MOVE_AS_PICTURE = false;
+    try {
+      moveView(1);
+      const before = staticPaints();
+      moveView(30);
+      expect(staticPaints().elements - before.elements).toBeGreaterThanOrEqual(
+        CROWD,
+      );
+    } finally {
+      window.EXCALIDRAW_MOVE_AS_PICTURE = undefined;
+    }
+  });
+
   it("paints a small scene in full on every move", () => {
     API.setElements(h.elements.slice(0, 50));
     settle(500);

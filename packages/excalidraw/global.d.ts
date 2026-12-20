@@ -5,6 +5,8 @@ interface Window {
   EXCALIDRAW_THROTTLE_RENDER: boolean | undefined;
   /** set to false to draw a pen's stroke without the points predicted for it */
   EXCALIDRAW_PEN_PREDICTION: boolean | undefined;
+  /** set to false to paint a crowded scene in full on every frame the view moves */
+  EXCALIDRAW_MOVE_AS_PICTURE: boolean | undefined;
   DEBUG_FRACTIONAL_INDICES: boolean | undefined;
   EXCALIDRAW_EXPORT_SOURCE: string;
   gtag: Function;

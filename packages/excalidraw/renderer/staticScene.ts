@@ -771,6 +771,8 @@ type StaticScenePaint = {
   timesHidden: number;
   /** when, by performance.now() */
   paintedAt: number;
+  /** how long painting the scene in full takes, in ms */
+  fullPaintDuration: number;
 };
 
 const staticScenePaints = new WeakMap<HTMLCanvasElement, StaticScenePaint>();
@@ -795,7 +797,10 @@ const getTimesHidden = (ownerDocument: Document) => {
   return hidden.count;
 };
 
-const recordStaticScenePaint = (config: StaticSceneRenderConfig) => {
+const recordStaticScenePaint = (
+  config: StaticSceneRenderConfig,
+  fullPaintDuration: number,
+) => {
   const { remoteTransforms, elementRenderOverrides } = config.renderConfig;
   const glides =
     config.canvas &&
@@ -829,6 +834,7 @@ const recordStaticScenePaint = (config: StaticSceneRenderConfig) => {
     height: config.canvas.height,
     timesHidden: getTimesHidden(config.canvas.ownerDocument),
     paintedAt: performance.now(),
+    fullPaintDuration,
   });
 };
 
@@ -924,7 +930,7 @@ const paintFinishedStrokesOnTop = (config: StaticSceneRenderConfig) => {
     const [content] = prepareStaticScene(config, true);
     strokesToPaint.forEach(content.draw);
   }
-  recordStaticScenePaint(config);
+  recordStaticScenePaint(config, last.fullPaintDuration);
   return true;
 };
 
@@ -933,8 +939,16 @@ const paintFinishedStrokesOnTop = (config: StaticSceneRenderConfig) => {
  * panning and zooming it stutters.
  */
 const MOVE_AS_PICTURE_MIN_ELEMENTS = 300;
-/** While the view moves, how often such a scene is painted in full, in ms. */
+/**
+ * While the view moves, how often such a scene is painted in full at most,
+ * in ms.
+ */
 const MOVE_AS_PICTURE_PAINT_INTERVAL = 80;
+/**
+ * A scene that takes long to paint is painted in full less often than that:
+ * no more than this part of the time the view moves goes into full paints.
+ */
+const MOVE_AS_PICTURE_PAINT_SHARE = 1 / 4;
 /** How long after the view last moved the scene is painted in full, in ms. */
 const MOVE_AS_PICTURE_SETTLE_DELAY = 100;
 
@@ -985,8 +999,13 @@ const moveSceneAsPicture = (config: StaticSceneRenderConfig) => {
   const paint = complete ?? picture?.paint;
   if (
     !paint ||
+    ownerWindow.EXCALIDRAW_MOVE_AS_PICTURE === false ||
     paint.visibleElements.length < MOVE_AS_PICTURE_MIN_ELEMENTS ||
-    performance.now() - paint.paintedAt >= MOVE_AS_PICTURE_PAINT_INTERVAL ||
+    performance.now() - paint.paintedAt >=
+      Math.max(
+        MOVE_AS_PICTURE_PAINT_INTERVAL,
+        paint.fullPaintDuration / MOVE_AS_PICTURE_PAINT_SHARE,
+      ) ||
     paint.canvasNonce !== canvasNonce ||
     paint.scale !== scale ||
     paint.width !== canvas.width ||
@@ -1099,10 +1118,11 @@ const paintStaticSceneInFull = (config: StaticSceneRenderConfig) => {
   }
   // not complete until every layer is drawn
   staticScenePaints.delete(config.canvas);
+  const startedAt = performance.now();
   for (const { elements, draw } of prepareStaticScene(config)) {
     elements.forEach(draw);
   }
-  recordStaticScenePaint(config);
+  recordStaticScenePaint(config, performance.now() - startedAt);
 };
 
 const _renderStaticScene = (config: StaticSceneRenderConfig) => {
