@@ -14,6 +14,7 @@ import { frameTime } from "../../remoteTransforms";
 import { AnimationController } from "../../renderer/animation";
 import {
   cancelStaticSceneThrottle,
+  getStaticCanvasAppStateProps,
   renderStaticScene,
 } from "../../renderer/staticScene";
 
@@ -135,6 +136,7 @@ const StaticCanvas = (props: StaticCanvasProps) => {
       allElementsMap: props.allElementsMap,
       visibleElements: props.visibleElements,
       renderer: props.renderer,
+      canvasNonce: props.canvasNonce,
       appState: props.appState,
       renderConfig: props.renderConfig,
     };
@@ -146,41 +148,6 @@ const StaticCanvas = (props: StaticCanvasProps) => {
   });
 
   return <div className="excalidraw__canvas-wrapper" ref={wrapperRef} />;
-};
-
-const getRelevantAppStateProps = (appState: AppState): StaticCanvasAppState => {
-  const relevantAppStateProps = {
-    zoom: appState.zoom,
-    scrollX: appState.scrollX,
-    scrollY: appState.scrollY,
-    width: appState.width,
-    height: appState.height,
-    viewModeEnabled: appState.viewModeEnabled,
-    openDialog: appState.openDialog,
-    hoveredElementIds: appState.hoveredElementIds,
-    offsetLeft: appState.offsetLeft,
-    offsetTop: appState.offsetTop,
-    theme: appState.theme,
-    shouldCacheIgnoreZoom: appState.shouldCacheIgnoreZoom,
-    viewBackgroundColor: appState.viewBackgroundColor,
-    exportScale: appState.exportScale,
-    selectedElementsAreBeingDragged: appState.selectedElementsAreBeingDragged,
-    gridSize: appState.gridSize,
-    gridStep: appState.gridStep,
-    frameRendering: appState.frameRendering,
-    selectedElementIds: appState.selectedElementIds,
-    frameToHighlight: appState.frameToHighlight,
-    editingGroupId: appState.editingGroupId,
-    currentHoveredFontFamily: appState.currentHoveredFontFamily,
-    croppingElementId: appState.croppingElementId,
-    linkOpacity: appState.linkOpacity, //zsviczian
-    gridColor: appState.gridColor, //zsviczian
-    gridDirection: appState.gridDirection, //zsviczian
-    frameColor: appState.frameColor, //zsviczian
-    suggestedBinding: appState.suggestedBinding,
-  };
-
-  return relevantAppStateProps;
 };
 
 const areEqual = (
@@ -203,8 +170,8 @@ const areEqual = (
     isShallowEqual(
       // asserting AppState because we're being passed the whole AppState
       // but resolve to only the StaticCanvas-relevant props
-      getRelevantAppStateProps(prevProps.appState as AppState),
-      getRelevantAppStateProps(nextProps.appState as AppState),
+      getStaticCanvasAppStateProps(prevProps.appState as AppState),
+      getStaticCanvasAppStateProps(nextProps.appState as AppState),
     ) && isShallowEqual(prevProps.renderConfig, nextProps.renderConfig)
   );
 };

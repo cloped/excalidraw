@@ -51,6 +51,43 @@ export class Renderer {
   }
 
   /**
+   * Scene states reached from another one by nothing but a freedraw stroke
+   * being started or finished, mapped to the state they were reached from.
+   * The static canvas then has nothing to repaint but the stroke itself.
+   */
+  private strokeOnlyChanges = new Map<string, string>();
+
+  /** Runs a change to the scene that only starts or finishes a stroke. */
+  public withStrokeOnlyChange = <T>(change: () => T): T => {
+    const from = String(this.scene.getSceneNonce());
+    const result = change();
+    const to = String(this.scene.getSceneNonce());
+    if (to !== from) {
+      this.strokeOnlyChanges.set(to, from);
+      // a handful of entries spans the strokes between two paints
+      if (this.strokeOnlyChanges.size > 16) {
+        const oldest = this.strokeOnlyChanges.keys().next().value;
+        if (oldest !== undefined) {
+          this.strokeOnlyChanges.delete(oldest);
+        }
+      }
+    }
+    return result;
+  };
+
+  /** Whether only strokes were started or finished between two states. */
+  public isStrokeOnlyChange = (from: string, to: string) => {
+    let current: string | undefined = to;
+    for (let steps = 0; current !== undefined && steps <= 16; steps++) {
+      if (current === from) {
+        return true;
+      }
+      current = this.strokeOnlyChanges.get(current);
+    }
+    return false;
+  };
+
+  /**
    * Adjusts the document-visible set for render-override translations: an
    * element leaves it when its offset moves it out of view and enters it when
    * its offset brings it in; everything else keeps its document visibility.
@@ -428,5 +465,6 @@ export class Renderer {
     cancelStaticSceneThrottle(staticCanvas);
     this._getRenderableElements.clear();
     this._getVisibleElementsWithRenderOffsets.clear();
+    this.strokeOnlyChanges.clear();
   }
 }

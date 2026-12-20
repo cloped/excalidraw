@@ -9095,12 +9095,15 @@ class App extends React.Component<AppProps, AppState> {
       ),
       // we need to duplicate because we'll be updating this state
       lastCoords: { ...origin },
-      originalElements: this.scene
-        .getNonDeletedElements()
-        .reduce((acc, element) => {
-          acc.set(element.id, deepCopyElement(element));
-          return acc;
-        }, new Map() as PointerDownState["originalElements"]),
+      // the snapshot serves dragging, resizing and duplicating, none of which
+      // a freedraw stroke does; copying every element would delay each stroke
+      originalElements:
+        this.state.activeTool.type === "freedraw"
+          ? (new Map() as PointerDownState["originalElements"])
+          : this.scene.getNonDeletedElements().reduce((acc, element) => {
+              acc.set(element.id, deepCopyElement(element));
+              return acc;
+            }, new Map() as PointerDownState["originalElements"]),
       resize: {
         handleType: false,
         isResizing: false,
@@ -9241,7 +9244,9 @@ class App extends React.Component<AppProps, AppState> {
     if (strokeOptions?.highlighter) {
       this.insertNewElement(element, 0);
     } else {
-      this.insertNewElement(element);
+      // drawn on the new-element canvas until it is finished: the static
+      // canvas has nothing to repaint
+      this.renderer.withStrokeOnlyChange(() => this.insertNewElement(element));
     }
 
     this.setState((prevState) => {
@@ -10777,12 +10782,15 @@ class App extends React.Component<AppProps, AppState> {
           ? []
           : [...newElement.pressures, childEvent.pressure];
 
-        this.scene.mutateElement(newElement, {
-          points: [...points, pointFrom<LocalPoint>(dx, dy)],
-          pressures,
-        });
+        // the static canvas only has the finished stroke to add
+        this.renderer.withStrokeOnlyChange(() => {
+          this.scene.mutateElement(newElement, {
+            points: [...points, pointFrom<LocalPoint>(dx, dy)],
+            pressures,
+          });
 
-        this.actionManager.executeAction(actionFinalize);
+          this.actionManager.executeAction(actionFinalize);
+        });
 
         return;
       }

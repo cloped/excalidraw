@@ -80,6 +80,8 @@ export type RenderInteractiveSceneCallback = {
 export type StaticSceneRenderConfig = {
   /** Editor only: adjust visibility for the current animation frame. */
   renderer?: Renderer;
+  /** Editor only: identifies the scene state the elements were taken at. */
+  canvasNonce?: string;
   canvas: HTMLCanvasElement;
   rc: RoughCanvas;
   elementsMap: RenderableElementsMap;

@@ -2,6 +2,7 @@ import {
   applyDarkModeFilter,
   COLOR_WHITE,
   FRAME_STYLE,
+  isShallowEqual,
   THEME,
   throttleRAF,
 } from "@excalidraw/common";
@@ -60,7 +61,7 @@ import type {
   StaticCanvasRenderConfig,
   StaticSceneRenderConfig,
 } from "../scene/types";
-import type { StaticCanvasAppState, Zoom } from "../types";
+import type { AppState, StaticCanvasAppState, Zoom } from "../types";
 
 /**
  * A render failure is per-element on purpose, on export too: one bad element
@@ -105,7 +106,10 @@ const strokeGrid = (
   width: number,
   height: number,
   gridLineColor: { Bold: string; Regular: string }, //zsviczian
-  gridDirection: { horizontal: boolean; vertical: boolean } = { horizontal: true, vertical: true }, //zsviczian
+  gridDirection: { horizontal: boolean; vertical: boolean } = {
+    horizontal: true,
+    vertical: true,
+  }, //zsviczian
   scale: number,
 ) => {
   const bold = //zsviczian
@@ -154,7 +158,8 @@ const strokeGrid = (
   context.save();
 
   // vertical lines
-  if (gridDirection.vertical) { //zsviczian
+  if (gridDirection.vertical) {
+    //zsviczian
     for (let x = offsetX; x < offsetX + width + gridSize * 2; x += gridSize) {
       const isBold =
         gridStep > 1 && Math.round(x - scrollX) % (gridStep * gridSize) === 0;
@@ -176,7 +181,8 @@ const strokeGrid = (
     }
   }
 
-  if(gridDirection.horizontal) { //zsviczian
+  if (gridDirection.horizontal) {
+    //zsviczian
     for (let y = offsetY; y < offsetY + height + gridSize * 2; y += gridSize) {
       const isBold =
         gridStep > 1 && Math.round(y - scrollY) % (gridStep * gridSize) === 0;
@@ -358,17 +364,21 @@ type StaticSceneLayer = {
 
 // Keep one canvas, clip and set of binding maps for the entire draw. The
 // preview can pause between elements without changing their paint order.
-const prepareStaticScene = ({
-  canvas,
-  rc,
-  elementsMap: givenElementsMap,
-  allElementsMap: givenAllElementsMap,
-  visibleElements: givenVisibleElements,
-  renderer,
-  scale,
-  appState: unsnappedAppState,
-  renderConfig: givenRenderConfig,
-}: StaticSceneRenderConfig): StaticSceneLayer[] => {
+const prepareStaticScene = (
+  {
+    canvas,
+    rc,
+    elementsMap: givenElementsMap,
+    allElementsMap: givenAllElementsMap,
+    visibleElements: givenVisibleElements,
+    renderer,
+    scale,
+    appState: unsnappedAppState,
+    renderConfig: givenRenderConfig,
+  }: StaticSceneRenderConfig,
+  /** paint over what the canvas shows instead of starting from a blank one */
+  onTop = false,
+): StaticSceneLayer[] => {
   if (canvas === null) {
     return [];
   }
@@ -442,23 +452,30 @@ const prepareStaticScene = ({
     scale,
   );
 
-  const context = bootstrapCanvas({
-    canvas,
-    scale,
-    normalizedWidth,
-    normalizedHeight,
-    theme: appState.theme,
-    isExporting,
-    viewBackgroundColor: isHighlighterPenDrawing
-      ? "transparent"
-      : appState.viewBackgroundColor, //zsviczian
-  });
+  let context: CanvasRenderingContext2D;
+  if (onTop) {
+    context = canvas.getContext("2d")!;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.scale(scale, scale);
+  } else {
+    context = bootstrapCanvas({
+      canvas,
+      scale,
+      normalizedWidth,
+      normalizedHeight,
+      theme: appState.theme,
+      isExporting,
+      viewBackgroundColor: isHighlighterPenDrawing
+        ? "transparent"
+        : appState.viewBackgroundColor, //zsviczian
+    });
+  }
 
   // Apply zoom
   context.scale(appState.zoom.value, appState.zoom.value);
 
   // Grid
-  if (renderGrid) {
+  if (renderGrid && !onTop) {
     strokeGrid(
       context,
       appState.gridSize,
@@ -701,10 +718,199 @@ const prepareStaticScene = ({
   return [content, embeds, pending];
 };
 
+/** the app state the static canvas is drawn from */
+export const getStaticCanvasAppStateProps = (
+  appState: AppState,
+): StaticCanvasAppState => {
+  const relevantAppStateProps = {
+    zoom: appState.zoom,
+    scrollX: appState.scrollX,
+    scrollY: appState.scrollY,
+    width: appState.width,
+    height: appState.height,
+    viewModeEnabled: appState.viewModeEnabled,
+    openDialog: appState.openDialog,
+    hoveredElementIds: appState.hoveredElementIds,
+    offsetLeft: appState.offsetLeft,
+    offsetTop: appState.offsetTop,
+    theme: appState.theme,
+    shouldCacheIgnoreZoom: appState.shouldCacheIgnoreZoom,
+    viewBackgroundColor: appState.viewBackgroundColor,
+    exportScale: appState.exportScale,
+    selectedElementsAreBeingDragged: appState.selectedElementsAreBeingDragged,
+    gridSize: appState.gridSize,
+    gridStep: appState.gridStep,
+    frameRendering: appState.frameRendering,
+    selectedElementIds: appState.selectedElementIds,
+    frameToHighlight: appState.frameToHighlight,
+    editingGroupId: appState.editingGroupId,
+    currentHoveredFontFamily: appState.currentHoveredFontFamily,
+    croppingElementId: appState.croppingElementId,
+    linkOpacity: appState.linkOpacity, //zsviczian
+    gridColor: appState.gridColor, //zsviczian
+    gridDirection: appState.gridDirection, //zsviczian
+    frameColor: appState.frameColor, //zsviczian
+    suggestedBinding: appState.suggestedBinding,
+  };
+
+  return relevantAppStateProps;
+};
+
+/** What a canvas shows, as of its last complete paint. */
+type StaticScenePaint = {
+  canvasNonce: string;
+  /** every element the paint could draw from, and the version it had */
+  elements: readonly NonDeletedExcalidrawElement[];
+  versionNonces: readonly number[];
+  visibleElements: readonly NonDeletedExcalidrawElement[];
+  appState: StaticCanvasAppState;
+  renderConfig: StaticCanvasRenderConfig;
+  scale: number;
+  width: number;
+  height: number;
+};
+
+const staticScenePaints = new WeakMap<HTMLCanvasElement, StaticScenePaint>();
+
+const recordStaticScenePaint = (config: StaticSceneRenderConfig) => {
+  const { remoteTransforms, elementRenderOverrides } = config.renderConfig;
+  const glides =
+    config.canvas &&
+    remoteTransforms?.show(
+      frameTime(config.canvas.ownerDocument),
+      config.elementsMap,
+    );
+  if (
+    !config.canvas ||
+    !config.renderer ||
+    config.canvasNonce === undefined ||
+    config.renderConfig.isExporting ||
+    // elements drawn away from where they are: the canvas shows a moment
+    // of an animation, not the scene
+    elementRenderOverrides?.size ||
+    glides?.offsets.size ||
+    glides?.elements.size
+  ) {
+    return;
+  }
+  const elements = Array.from(config.elementsMap.values());
+  staticScenePaints.set(config.canvas, {
+    canvasNonce: config.canvasNonce,
+    elements,
+    versionNonces: elements.map((element) => element.versionNonce),
+    visibleElements: config.visibleElements,
+    appState: getStaticCanvasAppStateProps(config.appState as AppState),
+    renderConfig: config.renderConfig,
+    scale: config.scale,
+    width: config.canvas.width,
+    height: config.canvas.height,
+  });
+};
+
+/**
+ * Handwriting is a run of short strokes, and each one changes the scene
+ * twice: when it starts (it is drawn on the new-element canvas until it is
+ * done) and when it is finished. Neither changes anything the canvas already
+ * shows, so the finished stroke is painted over it rather than every visible
+ * element being painted again. Returns whether the paint was done this way.
+ *
+ * Anything else that may have changed since the last paint, or that paints
+ * over the elements, falls back to the full paint.
+ */
+const paintFinishedStrokesOnTop = (config: StaticSceneRenderConfig) => {
+  const { canvas, renderer, canvasNonce, renderConfig } = config;
+  const last = canvas && staticScenePaints.get(canvas);
+  if (
+    !last ||
+    !renderer ||
+    canvasNonce === undefined ||
+    !renderer.isStrokeOnlyChange(last.canvasNonce, canvasNonce) ||
+    last.scale !== config.scale ||
+    last.width !== canvas.width ||
+    last.height !== canvas.height ||
+    renderConfig.isExporting ||
+    renderConfig.isHighlighterPenDrawing ||
+    renderConfig.clipToFrame ||
+    renderConfig.elementRenderOverrides?.size ||
+    renderConfig.pendingFlowchartNodes?.length ||
+    config.appState.frameToHighlight ||
+    !isShallowEqual(last.renderConfig, renderConfig) ||
+    !isShallowEqual(
+      last.appState,
+      getStaticCanvasAppStateProps(config.appState as AppState),
+    )
+  ) {
+    return false;
+  }
+
+  // elements gliding to where a collaborator moved them are drawn elsewhere
+  // on every frame
+  const glides = renderConfig.remoteTransforms?.show(
+    frameTime(canvas.ownerDocument),
+    config.elementsMap,
+  );
+  if (glides?.offsets.size || glides?.elements.size) {
+    return false;
+  }
+
+  // every element known at the last paint is still there, in place and
+  // unchanged, and only top-level strokes were added above them
+  const elements = Array.from(config.elementsMap.values());
+  if (elements.length < last.elements.length) {
+    return false;
+  }
+  for (let index = 0; index < last.elements.length; index++) {
+    if (
+      elements[index] !== last.elements[index] ||
+      elements[index].versionNonce !== last.versionNonces[index]
+    ) {
+      return false;
+    }
+  }
+  const addedStrokes = new Set<NonDeletedExcalidrawElement>();
+  for (let index = last.elements.length; index < elements.length; index++) {
+    const element = elements[index];
+    if (element.type !== "freedraw" || element.frameId) {
+      return false;
+    }
+    addedStrokes.add(element);
+  }
+
+  // the visible elements are the ones last painted, then the added strokes
+  const { visibleElements } = config;
+  const strokesToPaint = visibleElements.slice(last.visibleElements.length);
+  if (
+    visibleElements.length < last.visibleElements.length ||
+    last.visibleElements.some(
+      (element, index) => visibleElements[index] !== element,
+    ) ||
+    strokesToPaint.some((element) => !addedStrokes.has(element))
+  ) {
+    return false;
+  }
+  // embeddables are painted above every other element
+  if (strokesToPaint.length && visibleElements.some(isIframeLikeElement)) {
+    return false;
+  }
+
+  if (strokesToPaint.length) {
+    const [content] = prepareStaticScene(config, true);
+    strokesToPaint.forEach(content.draw);
+  }
+  recordStaticScenePaint(config);
+  return true;
+};
+
 const _renderStaticScene = (config: StaticSceneRenderConfig) => {
+  if (paintFinishedStrokesOnTop(config)) {
+    return;
+  }
+  // not complete until every layer is drawn
+  staticScenePaints.delete(config.canvas);
   for (const { elements, draw } of prepareStaticScene(config)) {
     elements.forEach(draw);
   }
+  recordStaticScenePaint(config);
 };
 
 export const renderStaticSceneInBatches = async (
@@ -716,6 +922,8 @@ export const renderStaticSceneInBatches = async (
   // Leave time in each frame for input, layout and paint.
   const budget = 10;
   let start = performance.now();
+  // a paint in batches may stop half way
+  staticScenePaints.delete(config.canvas);
   for (const { elements, draw } of prepareStaticScene(config)) {
     for (const element of elements) {
       if (performance.now() - start >= budget) {
