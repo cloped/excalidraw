@@ -769,6 +769,8 @@ type StaticScenePaint = {
   width: number;
   height: number;
   timesHidden: number;
+  /** when, by performance.now() */
+  paintedAt: number;
 };
 
 const staticScenePaints = new WeakMap<HTMLCanvasElement, StaticScenePaint>();
@@ -826,6 +828,7 @@ const recordStaticScenePaint = (config: StaticSceneRenderConfig) => {
     width: config.canvas.width,
     height: config.canvas.height,
     timesHidden: getTimesHidden(config.canvas.ownerDocument),
+    paintedAt: performance.now(),
   });
 };
 
@@ -925,9 +928,174 @@ const paintFinishedStrokesOnTop = (config: StaticSceneRenderConfig) => {
   return true;
 };
 
-const _renderStaticScene = (config: StaticSceneRenderConfig) => {
-  if (paintFinishedStrokesOnTop(config)) {
-    return;
+/**
+ * A scene with this many visible elements takes long enough to paint that
+ * panning and zooming it stutters.
+ */
+const MOVE_AS_PICTURE_MIN_ELEMENTS = 300;
+/** While the view moves, how often such a scene is painted in full, in ms. */
+const MOVE_AS_PICTURE_PAINT_INTERVAL = 80;
+/** How long after the view last moved the scene is painted in full, in ms. */
+const MOVE_AS_PICTURE_SETTLE_DELAY = 100;
+
+/** The view state that panning and zooming change. */
+const VIEW_MOVE_PROPS: ReadonlySet<string> = new Set([
+  "scrollX",
+  "scrollY",
+  "zoom",
+]);
+
+/** A copy of a canvas' last complete paint, moved around while the view is. */
+type ScenePicture = {
+  copy: HTMLCanvasElement;
+  /** the paint the copy was taken of, null once the canvas shows another */
+  paint: StaticScenePaint | null;
+  /** the scene to paint in full once the view rests */
+  latest: StaticSceneRenderConfig | null;
+  settleTimer: number | null;
+};
+
+const scenePictures = new WeakMap<HTMLCanvasElement, ScenePicture>();
+
+const cancelPictureSettling = (canvas: HTMLCanvasElement) => {
+  const picture = scenePictures.get(canvas);
+  if (picture && picture.settleTimer !== null) {
+    canvas.ownerDocument.defaultView?.clearTimeout(picture.settleTimer);
+    picture.settleTimer = null;
+  }
+};
+
+/**
+ * Panning and zooming a crowded scene paints every visible element on every
+ * frame. While the view keeps moving, the last complete paint is moved and
+ * scaled as a picture instead, and the scene is painted in full a few times
+ * a second and once the view rests, which is what fills in what the picture
+ * did not hold and sharpens what it scaled. Returns whether the frame was
+ * done this way.
+ */
+const moveSceneAsPicture = (config: StaticSceneRenderConfig) => {
+  const { canvas, renderer, canvasNonce, renderConfig, scale } = config;
+  const ownerWindow = canvas?.ownerDocument.defaultView;
+  if (!canvas || !ownerWindow || !renderer || canvasNonce === undefined) {
+    return false;
+  }
+  // what the canvas shows: a complete paint, or a picture of one
+  const complete = staticScenePaints.get(canvas);
+  let picture = scenePictures.get(canvas);
+  const paint = complete ?? picture?.paint;
+  if (
+    !paint ||
+    paint.visibleElements.length < MOVE_AS_PICTURE_MIN_ELEMENTS ||
+    performance.now() - paint.paintedAt >= MOVE_AS_PICTURE_PAINT_INTERVAL ||
+    paint.canvasNonce !== canvasNonce ||
+    paint.scale !== scale ||
+    paint.width !== canvas.width ||
+    paint.height !== canvas.height ||
+    paint.timesHidden !== getTimesHidden(canvas.ownerDocument) ||
+    canvas.getContext("2d")?.isContextLost?.() ||
+    renderConfig.isExporting ||
+    renderConfig.elementRenderOverrides?.size ||
+    !isShallowEqual(paint.renderConfig, renderConfig)
+  ) {
+    return false;
+  }
+  const appState = getStaticCanvasAppStateProps(config.appState as AppState);
+  let hasViewMoved = false;
+  for (const key of Object.keys(appState) as (keyof typeof appState)[]) {
+    if (appState[key] !== paint.appState[key]) {
+      if (!VIEW_MOVE_PROPS.has(key)) {
+        return false;
+      }
+      hasViewMoved = true;
+    }
+  }
+  if (!hasViewMoved) {
+    return false;
+  }
+  const glides = renderConfig.remoteTransforms?.show(
+    frameTime(canvas.ownerDocument),
+    config.elementsMap,
+  );
+  if (glides?.offsets.size || glides?.elements.size) {
+    return false;
+  }
+
+  if (!picture) {
+    picture = {
+      copy: canvas.ownerDocument.createElement("canvas"),
+      paint: null,
+      latest: null,
+      settleTimer: null,
+    };
+    scenePictures.set(canvas, picture);
+  }
+  if (complete) {
+    // the canvas still shows the paint itself: take the picture of it
+    picture.copy.width = canvas.width;
+    picture.copy.height = canvas.height;
+    const copyContext = picture.copy.getContext("2d");
+    if (!copyContext) {
+      return false;
+    }
+    copyContext.drawImage(canvas, 0, 0);
+    picture.paint = complete;
+    staticScenePaints.delete(canvas);
+  }
+
+  // where a point of the picture lands, in device pixels:
+  // (point + scroll) * zoom * scale, before and after the move
+  const from = snapScrollToDevicePixels(paint.appState, scale);
+  const to = snapScrollToDevicePixels(appState, scale);
+  const ratio = to.zoom.value / from.zoom.value;
+  const [normalizedWidth, normalizedHeight] = getNormalizedCanvasDimensions(
+    canvas,
+    scale,
+  );
+  const context = bootstrapCanvas({
+    canvas,
+    scale,
+    normalizedWidth,
+    normalizedHeight,
+    theme: appState.theme,
+    isExporting: false,
+    viewBackgroundColor: renderConfig.isHighlighterPenDrawing
+      ? "transparent"
+      : appState.viewBackgroundColor, //zsviczian
+  });
+  context.save();
+  context.setTransform(
+    ratio,
+    0,
+    0,
+    ratio,
+    (to.scrollX - from.scrollX) * to.zoom.value * scale,
+    (to.scrollY - from.scrollY) * to.zoom.value * scale,
+  );
+  context.drawImage(picture.copy, 0, 0);
+  context.restore();
+
+  picture.latest = config;
+  cancelPictureSettling(canvas);
+  const moved = picture;
+  moved.settleTimer = ownerWindow.setTimeout(() => {
+    moved.settleTimer = null;
+    const latest = moved.latest;
+    moved.latest = null;
+    if (latest && canvas.isConnected) {
+      paintStaticSceneInFull(latest);
+    }
+  }, MOVE_AS_PICTURE_SETTLE_DELAY);
+  return true;
+};
+
+const paintStaticSceneInFull = (config: StaticSceneRenderConfig) => {
+  if (config.canvas) {
+    cancelPictureSettling(config.canvas);
+    const picture = scenePictures.get(config.canvas);
+    if (picture) {
+      picture.paint = null;
+      picture.latest = null;
+    }
   }
   // not complete until every layer is drawn
   staticScenePaints.delete(config.canvas);
@@ -935,6 +1103,16 @@ const _renderStaticScene = (config: StaticSceneRenderConfig) => {
     elements.forEach(draw);
   }
   recordStaticScenePaint(config);
+};
+
+const _renderStaticScene = (config: StaticSceneRenderConfig) => {
+  if (paintFinishedStrokesOnTop(config)) {
+    return;
+  }
+  if (moveSceneAsPicture(config)) {
+    return;
+  }
+  paintStaticSceneInFull(config);
 };
 
 export const renderStaticSceneInBatches = async (
@@ -948,6 +1126,10 @@ export const renderStaticSceneInBatches = async (
   let start = performance.now();
   // a paint in batches may stop half way
   staticScenePaints.delete(config.canvas);
+  if (config.canvas) {
+    cancelPictureSettling(config.canvas);
+    scenePictures.delete(config.canvas);
+  }
   for (const { elements, draw } of prepareStaticScene(config)) {
     for (const element of elements) {
       if (performance.now() - start >= budget) {

@@ -301,3 +301,116 @@ describe("static canvas during handwriting", () => {
     );
   });
 });
+
+describe("static canvas while the view moves over a crowded scene", () => {
+  const CROWD = 320;
+
+  const settle = (ms: number) =>
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+
+  const moveView = (dx: number) =>
+    API.setAppState({ scrollX: h.state.scrollX + dx });
+
+  beforeEach(async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "setTimeout",
+        "clearTimeout",
+        "Date",
+        "performance",
+      ],
+    });
+    await render(<Excalidraw />);
+    const elements = [];
+    for (let index = 0; index < CROWD; index++) {
+      elements.push(
+        API.createElement({
+          type: "freedraw",
+          x: 20 + (index % 20) * 20,
+          y: 200 + Math.floor(index / 20) * 15,
+          points: [
+            [0, 0],
+            [6, 4],
+            [12, 0],
+          ] as unknown as LocalPoint[],
+        }),
+      );
+    }
+    API.setElements(elements);
+    // long enough for the scene to be at rest
+    settle(500);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("moves the painted scene as a picture, then paints it once at rest", () => {
+    // the first move after a rest paints in full, as any move used to
+    moveView(1);
+    const before = staticPaints();
+
+    // two moves in quick succession: the picture, moved twice
+    moveView(30);
+    moveView(30);
+    const moved = staticPaints();
+    expect(moved.elements - before.elements).toBe(2);
+
+    settle(150);
+    const rested = staticPaints();
+    expect(rested.elements - moved.elements).toBeGreaterThanOrEqual(CROWD);
+
+    // and nothing more is painted after that
+    settle(500);
+    expect(staticPaints()).toEqual(rested);
+  });
+
+  it("paints in full a few times a second while the view keeps moving", () => {
+    // the first move after a rest paints in full, as any move used to
+    moveView(1);
+    const before = staticPaints();
+    moveView(10);
+    expect(staticPaints().elements - before.elements).toBe(1);
+    // short of the rest delay, past the paint interval
+    settle(90);
+    const beforeNext = staticPaints();
+    moveView(10);
+    expect(
+      staticPaints().elements - beforeNext.elements,
+    ).toBeGreaterThanOrEqual(CROWD);
+  });
+
+  it("paints in full when a stroke starts over a moved picture", () => {
+    UI.clickTool("freedraw");
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    settle(500);
+    // the first move after a rest paints in full, as any move used to
+    moveView(1);
+    const before = staticPaints();
+    moveView(30);
+    expect(staticPaints().elements - before.elements).toBe(1);
+
+    fireEvent.pointerDown(canvas(), pointer(100, 100));
+    const afterDown = staticPaints();
+    expect(afterDown.elements - before.elements).toBeGreaterThanOrEqual(CROWD);
+    fireEvent.pointerUp(canvas(), pointer(120, 110));
+    fireEvent.pointerUp(window, pointer(120, 110));
+    settle(500);
+  });
+
+  it("paints a small scene in full on every move", () => {
+    API.setElements(h.elements.slice(0, 50));
+    settle(500);
+    const before = staticPaints();
+    moveView(30);
+    expect(staticPaints().elements - before.elements).toBeGreaterThanOrEqual(
+      50,
+    );
+  });
+});
