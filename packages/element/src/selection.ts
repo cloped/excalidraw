@@ -172,6 +172,17 @@ export const getSelectedElements = (
   const addedElements = new Set<ExcalidrawElement["id"]>();
   // selection can only contain non-deleted elements
   const selectedElements: NonDeletedExcalidrawElement[] = [];
+  // nothing is selected while drawing, and this runs on every render
+  let isAnythingSelected = false;
+  for (const id in appState.selectedElementIds) {
+    if (appState.selectedElementIds[id]) {
+      isAnythingSelected = true;
+      break;
+    }
+  }
+  if (!isAnythingSelected) {
+    return selectedElements;
+  }
   for (const element of elements.values()) {
     if (appState.selectedElementIds[element.id]) {
       if (isNonDeletedElement(element)) {

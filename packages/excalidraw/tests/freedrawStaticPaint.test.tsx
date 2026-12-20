@@ -9,6 +9,7 @@ import { UI } from "./helpers/ui";
 import { act, GlobalTestState, render } from "./test-utils";
 
 import type { LocalPoint } from "@excalidraw/math";
+import type { ExcalidrawFreeDrawElement } from "@excalidraw/element/types";
 
 const { h } = window;
 
@@ -47,7 +48,7 @@ const drawStroke = (x: number, y: number) => {
   fireEvent.pointerDown(canvas(), pointer(x, y));
   const afterDown = staticPaints();
   for (let step = 1; step <= 5; step++) {
-    fireEvent.pointerMove(window, pointer(x + step * 5, y + step));
+    fireEvent.pointerMove(canvas(), pointer(x + step * 5, y + step));
     flushFrame();
   }
   const afterMoves = staticPaints();
@@ -67,6 +68,7 @@ describe("static canvas during handwriting", () => {
         "cancelAnimationFrame",
         "setTimeout",
         "clearTimeout",
+        "Date",
       ],
     });
     await render(<Excalidraw />);
@@ -138,6 +140,45 @@ describe("static canvas during handwriting", () => {
     // and a stroke after that is cheap again
     const { afterUp } = drawStroke(200, 100);
     expect(afterUp.backgrounds).toBe(afterChange.backgrounds);
+  });
+
+  it("draws the stroke as the pen moves", () => {
+    fireEvent.pointerDown(canvas(), pointer(100, 100));
+    fireEvent.pointerMove(canvas(), pointer(110, 104));
+    flushFrame();
+    const strokeCanvas = Array.from(
+      document.querySelectorAll<HTMLCanvasElement>("canvas.excalidraw__canvas"),
+    ).find(
+      (element) =>
+        element !== h.app.canvas &&
+        element !== GlobalTestState.interactiveCanvas,
+    )!;
+    expect(strokeCanvas).toBeTruthy();
+    const paints = () =>
+      (
+        strokeCanvas.getContext("2d") as unknown as {
+          clearRect: { mock: { calls: unknown[] } };
+        }
+      ).clearRect.mock.calls.length;
+    const before = paints();
+
+    const pointCount = () =>
+      (h.state.newElement as ExcalidrawFreeDrawElement).points.length;
+    const pointsBefore = pointCount();
+    fireEvent.pointerMove(canvas(), pointer(130, 112));
+    // up to the frame that takes the move in, with nothing React scheduled
+    // for later
+    for (let timer = 0; timer < 5 && pointCount() === pointsBefore; timer++) {
+      vi.advanceTimersByTime(17);
+    }
+    expect(pointCount()).toBeGreaterThan(pointsBefore);
+    expect(paints()).toBeGreaterThan(before);
+
+    fireEvent.pointerUp(canvas(), pointer(130, 112));
+    fireEvent.pointerUp(window, pointer(130, 112));
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
   });
 
   it("repaints everything when a stroke is undone", () => {

@@ -685,7 +685,6 @@ class App extends React.Component<AppProps, AppState> {
   private lastCompletedCanvasClicks: { x: number; y: number }[] = [];
   allowMobileMode: boolean = true; //zsviczian
 
-
   drawShape = new AppDrawShape(this);
   laserTrails = new LaserTrails(this);
   collabLassoTrails = new CollabLassoTrails(this);
@@ -1978,7 +1977,9 @@ class App extends React.Component<AppProps, AppState> {
             !isIframeElement(el) &&
             this.props.renderWebview &&
             embedLink?.type !== "document" &&
-            !embedLink?.link?.startsWith("https://releases.obsidian.md/youtube?") && // zsviczian -- YouTube needs iframe fullscreen/postMessage, plugin #3048
+            !embedLink?.link?.startsWith(
+              "https://releases.obsidian.md/youtube?",
+            ) && // zsviczian -- YouTube needs iframe fullscreen/postMessage, plugin #3048
             !embedLink?.link?.startsWith("https://www.youtube.com/embed/") && // zsviczian -- include playlists on the same iframe path, plugin #3048
             !embedLink?.link?.startsWith?.("https://player.vimeo.com");
 
@@ -2035,7 +2036,7 @@ class App extends React.Component<AppProps, AppState> {
                     ? DEFAULT_REDUCED_GLOBAL_ALPHA
                     : 1),
                 ["--embeddable-radius" as string]: `${
-                  getCornerRadius(Math.min(el.width, el.height), el,) / xScale
+                  getCornerRadius(Math.min(el.width, el.height), el) / xScale
                 }px`,
               }}
             >
@@ -2089,7 +2090,10 @@ class App extends React.Component<AppProps, AppState> {
                       (isWebview ? ( //zsviczian
                         <webview
                           ref={(ref) =>
-                            this.cacheEmbeddableRef(el, ref as HTMLIFrameElement)
+                            this.cacheEmbeddableRef(
+                              el,
+                              ref as HTMLIFrameElement,
+                            )
                           }
                           className="excalidraw__embeddable"
                           src={
@@ -2111,7 +2115,9 @@ class App extends React.Component<AppProps, AppState> {
                               : undefined
                           }
                           src={
-                            src?.type !== "document" ? src?.link ?? "" : undefined
+                            src?.type !== "document"
+                              ? src?.link ?? ""
+                              : undefined
                           }
                           // https://stackoverflow.com/q/18470015
                           // scrolling="no" //zsviczian
@@ -2125,8 +2131,7 @@ class App extends React.Component<AppProps, AppState> {
                               : ""
                           } allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation allow-downloads`}
                         />
-                      )
-                    )}
+                      ))}
                   </div>
                 </div>
                 {isPendingGeneration && (
@@ -2700,33 +2705,33 @@ class App extends React.Component<AppProps, AppState> {
 
                           {this.contextMenu.render()}
                           {newElementCanvasElement &&
-                          isHighlighter && ( //zsviczian
-                            <NewElementCanvas
-                              appState={this.state}
-                              newElement={newElementCanvasElement}
-                              scale={this.ownerWindow.devicePixelRatio}
-                              rc={this.rc}
-                              elementsMap={renderableElementsMap}
-                              allElementsMap={allElementsMap}
-                              renderConfig={{
-                                scale: this.ownerWindow.devicePixelRatio, // zsviczian -- custom highlighter owner scale
-                                renderEnvironment: this.renderEnvironment, // zsviczian -- custom highlighter owner environment
-                                imageCache: this.imageCache,
-                                isExporting: false,
-                                renderGrid: false,
-                                canvasBackgroundColor:
-                                  this.state.viewBackgroundColor,
-                                embedsValidationStatus:
-                                  this.embedsValidationStatus,
-                                elementsPendingErasure:
-                                  this.elementsPendingErasure,
-                                pendingFlowchartNodes: null,
-                                theme: this.state.theme,
-                                isHighlighterPenDrawing: isHighlighter, //zsviczian
-                                ...this.getRenderOverrideConfig(),
-                              }}
-                            />
-                          )}
+                            isHighlighter && ( //zsviczian
+                              <NewElementCanvas
+                                appState={this.state}
+                                newElement={newElementCanvasElement}
+                                scale={this.ownerWindow.devicePixelRatio}
+                                rc={this.rc}
+                                elementsMap={renderableElementsMap}
+                                allElementsMap={allElementsMap}
+                                renderConfig={{
+                                  scale: this.ownerWindow.devicePixelRatio, // zsviczian -- custom highlighter owner scale
+                                  renderEnvironment: this.renderEnvironment, // zsviczian -- custom highlighter owner environment
+                                  imageCache: this.imageCache,
+                                  isExporting: false,
+                                  renderGrid: false,
+                                  canvasBackgroundColor:
+                                    this.state.viewBackgroundColor,
+                                  embedsValidationStatus:
+                                    this.embedsValidationStatus,
+                                  elementsPendingErasure:
+                                    this.elementsPendingErasure,
+                                  pendingFlowchartNodes: null,
+                                  theme: this.state.theme,
+                                  isHighlighterPenDrawing: isHighlighter, //zsviczian
+                                  ...this.getRenderOverrideConfig(),
+                                }}
+                              />
+                            )}
                           <StaticCanvas
                             canvas={this.canvas}
                             rc={this.rc}
@@ -2771,41 +2776,42 @@ class App extends React.Component<AppProps, AppState> {
                               ...this.getRenderOverrideConfig(),
                             }}
                           />
-                          {previewElement && !isHighlighter && ( //zsviczian -- highlighter previews render below StaticCanvas; toolbar-drag previews render here
-                            <NewElementCanvas
-                              appState={this.state}
-                              newElement={previewElement}
-                              scale={this.ownerWindow.devicePixelRatio}
-                              rc={this.rc}
-                              elementsMap={renderableElementsMap}
-                              allElementsMap={allElementsMap}
-                              renderConfig={{
-                                imageCache: this.imageCache,
-                                isExporting: false,
-                                scale: this.ownerWindow.devicePixelRatio,
-                                renderEnvironment: this.renderEnvironment,
-                                renderGrid: false,
-                                canvasBackgroundColor:
-                                  this.state.viewBackgroundColor,
-                                embedsValidationStatus:
-                                  this.embedsValidationStatus,
-                                elementsPendingErasure:
-                                  this.elementsPendingErasure,
-                                pendingFlowchartNodes: null,
-                                theme: this.state.theme,
-                                isHighlighterPenDrawing: isHighlighter, //zsviczian
-                                ...this.getRenderOverrideConfig(),
-                              }}
-                              // a tool dragged out of the toolbar previews
-                              // translucently; the element itself is drawn
-                              // exactly as it will land
-                              opacity={
-                                this.toolDrag.preview
-                                  ? TOOL_DRAG_PREVIEW_OPACITY
-                                  : undefined
-                              }
-                            />
-                          )}
+                          {previewElement &&
+                            !isHighlighter && ( //zsviczian -- highlighter previews render below StaticCanvas; toolbar-drag previews render here
+                              <NewElementCanvas
+                                appState={this.state}
+                                newElement={previewElement}
+                                scale={this.ownerWindow.devicePixelRatio}
+                                rc={this.rc}
+                                elementsMap={renderableElementsMap}
+                                allElementsMap={allElementsMap}
+                                renderConfig={{
+                                  imageCache: this.imageCache,
+                                  isExporting: false,
+                                  scale: this.ownerWindow.devicePixelRatio,
+                                  renderEnvironment: this.renderEnvironment,
+                                  renderGrid: false,
+                                  canvasBackgroundColor:
+                                    this.state.viewBackgroundColor,
+                                  embedsValidationStatus:
+                                    this.embedsValidationStatus,
+                                  elementsPendingErasure:
+                                    this.elementsPendingErasure,
+                                  pendingFlowchartNodes: null,
+                                  theme: this.state.theme,
+                                  isHighlighterPenDrawing: isHighlighter, //zsviczian
+                                  ...this.getRenderOverrideConfig(),
+                                }}
+                                // a tool dragged out of the toolbar previews
+                                // translucently; the element itself is drawn
+                                // exactly as it will land
+                                opacity={
+                                  this.toolDrag.preview
+                                    ? TOOL_DRAG_PREVIEW_OPACITY
+                                    : undefined
+                                }
+                              />
+                            )}
                           <InteractiveCanvas
                             app={this}
                             containerRef={this.excalidrawContainerRef}
@@ -3901,8 +3907,12 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private getFormFactor = (editorWidth: number, editorHeight: number) => {
-    if (this.props.UIOptions.getFormFactor?.(editorWidth, editorHeight) === "phone" && !this.allowMobileMode) {
-      return getFormFactor(editorWidth, editorHeight, this.allowMobileMode) //zsviczian
+    if (
+      this.props.UIOptions.getFormFactor?.(editorWidth, editorHeight) ===
+        "phone" &&
+      !this.allowMobileMode
+    ) {
+      return getFormFactor(editorWidth, editorHeight, this.allowMobileMode); //zsviczian
     }
     return (
       this.props.UIOptions.getFormFactor?.(editorWidth, editorHeight) ??
@@ -4011,7 +4021,11 @@ class App extends React.Component<AppProps, AppState> {
       if (isInitializedImageElement(element) && files[element.fileId]) {
         //zsviczian cancel any pending image load promises to avoid memory leaks
         const cacheData = this.imageCache.get(element.fileId);
-        if (cacheData && cacheData.image instanceof Promise && typeof (cacheData.image as any).cancel === "function") {
+        if (
+          cacheData &&
+          cacheData.image instanceof Promise &&
+          typeof (cacheData.image as any).cancel === "function"
+        ) {
           (cacheData.image as any).cancel();
         }
 
@@ -4041,7 +4055,8 @@ class App extends React.Component<AppProps, AppState> {
       this.setState({});
     }
 
-    if (isTestEnv() /* || isDevEnv() */) { // zsviczian -- expose upstream test hooks only in tests, PR #469
+    if (isTestEnv() /* || isDevEnv() */) {
+      // zsviczian -- expose upstream test hooks only in tests, PR #469
       const setState = this.setState.bind(this);
       Object.defineProperties(window.h, {
         state: {
@@ -4164,7 +4179,10 @@ class App extends React.Component<AppProps, AppState> {
 
     //zsviczian
     for (const data of this.imageCache.values()) {
-      if (data.image instanceof Promise && typeof (data.image as any).cancel === "function") {
+      if (
+        data.image instanceof Promise &&
+        typeof (data.image as any).cancel === "function"
+      ) {
         (data.image as any).cancel();
       }
     }
@@ -4445,9 +4463,14 @@ class App extends React.Component<AppProps, AppState> {
       addEventListener(this.ownerDocument, EVENT.KEYUP, this.onKeyUp, {
         passive: true,
       }),
-      addEventListener(this.ownerWindow, "focus", () => this.triggerRender(true), {
-        passive: true,
-      }), //zsviczian
+      addEventListener(
+        this.ownerWindow,
+        "focus",
+        () => this.triggerRender(true),
+        {
+          passive: true,
+        },
+      ), //zsviczian
       addEventListener(
         this.ownerDocument,
         EVENT.POINTER_MOVE,
@@ -5091,7 +5114,8 @@ class App extends React.Component<AppProps, AppState> {
           outline: next?.outline ?? prevState.frameRendering.outline,
           //zsviczian
           markerName: next?.markerName ?? prevState.frameRendering.markerName,
-          markerEnabled: next?.markerEnabled ?? prevState.frameRendering.markerEnabled,
+          markerEnabled:
+            next?.markerEnabled ?? prevState.frameRendering.markerEnabled,
         },
       };
     });
@@ -5164,10 +5188,10 @@ class App extends React.Component<AppProps, AppState> {
   //zsviczian
   setForceRenderAllEmbeddables = (force: boolean) => {
     this.shouldRenderAllEmbeddables = force;
-    if(force) {
+    if (force) {
       this.setState({});
     }
-  }
+  };
 
   //zsviczian
   zoomToFit = (
@@ -5234,7 +5258,8 @@ class App extends React.Component<AppProps, AppState> {
     el: ExcalidrawLinearElement,
     selectedPointsIndices: number[] | null = null,
   ) => {
-    if (!el || !isLinearElement(el) || el.isDeleted) { //zsviczian
+    if (!el || !isLinearElement(el) || el.isDeleted) {
+      //zsviczian
       return;
     }
 
@@ -5567,7 +5592,7 @@ class App extends React.Component<AppProps, AppState> {
       if (sceneData.forceFlushSync === true) {
         flushSync(() => {
           if (appState) {
-           this.setState(appState as Pick<AppState, K> | null);
+            this.setState(appState as Pick<AppState, K> | null);
           }
         });
       } else if (appState) {
@@ -5908,7 +5933,7 @@ class App extends React.Component<AppProps, AppState> {
 
       //mfuria #329. open context menu with 'm' if not editing text and container focused
       if (
-        event.key.toLowerCase() === 'm' &&
+        event.key.toLowerCase() === "m" &&
         !this.state.editingTextElement &&
         // don't trigger when typing in inputs
         !isInputLike(event.target) &&
@@ -7195,9 +7220,8 @@ class App extends React.Component<AppProps, AppState> {
 
         // zsviczian START -- allow editing existing text but block creation by double click
         if (disableDoubleClickTextEditing()) {
-          let existingTextElement:
-            | NonDeleted<ExcalidrawTextElement>
-            | null = null;
+          let existingTextElement: NonDeleted<ExcalidrawTextElement> | null =
+            null;
 
           if (selectedElements.length === 1) {
             if (isTextElement(selectedElements[0])) {
@@ -7330,7 +7354,8 @@ class App extends React.Component<AppProps, AppState> {
     if (lastPointerDownHittingLinkIcon && lastPointerUpHittingLinkIcon) {
       hideHyperlinkToolip(this.host.hyperlinkTooltipOwner);
       let url = this.hitLinkElement.link;
-      if (url || this.hitLinkElement.hasTextLink) { //zsviczian
+      if (url || this.hitLinkElement.hasTextLink) {
+        //zsviczian
         url = normalizeLink(url ?? ""); //zsviczian
         let customEvent;
         if (this.props.onLinkOpen) {
@@ -7362,7 +7387,7 @@ class App extends React.Component<AppProps, AppState> {
    * link is being hovered.
    */
   private applyElementLinkHoverAffordance = (
-    event: React.PointerEvent<HTMLCanvasElement> //zsviczian
+    event: React.PointerEvent<HTMLCanvasElement>, //zsviczian
   ): boolean => {
     if (
       this.hitLinkElement &&
@@ -7455,7 +7480,8 @@ class App extends React.Component<AppProps, AppState> {
     this.hitLinkElement = this.isLinksEnabled()
       ? this.getElementLinkAtPosition(scenePointer, hitElementMightBeLocked)
       : undefined;
-    if (!this.applyElementLinkHoverAffordance(event)) { //zsviczian
+    if (!this.applyElementLinkHoverAffordance(event)) {
+      //zsviczian
       this.cursor.reset();
     }
   };
@@ -7504,13 +7530,12 @@ class App extends React.Component<AppProps, AppState> {
     },
   ) => {
     const elementsMap = this.scene.getNonDeletedElementsMap();
-    const framesUnderCursor = this.scene
-      .getNonDeletedFramesLikes()
-      .filter(
-        (frame) =>
-          !frame.locked && isCursorInFrame(sceneCoords, frame, elementsMap) &&
-          frame.frameRole !== "marker", //zsviczian
-      );
+    const framesUnderCursor = this.scene.getNonDeletedFramesLikes().filter(
+      (frame) =>
+        !frame.locked &&
+        isCursorInFrame(sceneCoords, frame, elementsMap) &&
+        frame.frameRole !== "marker", //zsviczian
+    );
 
     if (!framesUnderCursor.length) {
       return null;
@@ -7598,7 +7623,10 @@ class App extends React.Component<AppProps, AppState> {
     );
   };
 
-  public insertNewElements = (elements: readonly ExcalidrawElement[], idx?: number) => {
+  public insertNewElements = (
+    elements: readonly ExcalidrawElement[],
+    idx?: number,
+  ) => {
     //zsviczian added idx for highligher pens
     if (!elements.length) {
       return;
@@ -7703,11 +7731,10 @@ class App extends React.Component<AppProps, AppState> {
     ) {
       if (isOverScrollBar) {
         //zsviczian https://github.com/zsviczian/obsidian-excalidraw-plugin/issues/1659
-        const cursor = isPenFreedraw &&
-          this.interactiveCanvas &&
-          hideFreedrawPenmodeCursor()
-          ? "none"
-          : CURSOR_TYPE.AUTO;
+        const cursor =
+          isPenFreedraw && this.interactiveCanvas && hideFreedrawPenmodeCursor()
+            ? "none"
+            : CURSOR_TYPE.AUTO;
         this.cursor.set(cursor);
       } else {
         this.cursor.applyForTool();
@@ -8976,7 +9003,8 @@ class App extends React.Component<AppProps, AppState> {
     });
 
     if (gesture.pointers.size === 2) {
-      if (shouldDisableZoom(this.state)) { //zsviczian
+      if (shouldDisableZoom(this.state)) {
+        //zsviczian
         gesture.initialDistance = null;
       } else {
         gesture.lastCenter = getCenter(gesture.pointers);
@@ -10353,8 +10381,12 @@ class App extends React.Component<AppProps, AppState> {
               },
             );
 
-            this.setState({
-              newElement,
+            // drawn within this animation frame: left to React's scheduler,
+            // the stroke would trail the pen by one more frame
+            flushSync(() => {
+              this.setState({
+                newElement,
+              });
             });
           }
         } else if (isLinearElement(newElement) && !newElement.isDeleted) {
@@ -10816,7 +10848,11 @@ class App extends React.Component<AppProps, AppState> {
           newElement &&
           !multiElement
         ) {
-          if (this.editorInterface.isTouchScreen && newElement.points.length > 1) { //zsviczian
+          if (
+            this.editorInterface.isTouchScreen &&
+            newElement.points.length > 1
+          ) {
+            //zsviczian
             const FIXED_DELTA_X = Math.min(
               (this.state.width * 0.7) / this.state.zoom.value,
               100,
@@ -11845,7 +11881,8 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private handleAppOnDrop = async (event: React.DragEvent<HTMLDivElement>) => {
-    if (this.props.onDrop) { //zsviczian
+    if (this.props.onDrop) {
+      //zsviczian
       try {
         if ((await this.props.onDrop(event)) === false) {
           return;
@@ -12410,7 +12447,8 @@ declare global {
 }
 
 export const createTestHook = () => {
-  if (isTestEnv()) { // zsviczian -- test-only, no Obsidian runtime globals
+  if (isTestEnv()) {
+    // zsviczian -- test-only, no Obsidian runtime globals
     window.h = window.h || ({} as Window["h"]);
 
     Object.defineProperties(window.h, {
