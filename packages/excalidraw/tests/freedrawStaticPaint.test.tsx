@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent } from "@testing-library/react";
+import { createEvent, fireEvent } from "@testing-library/react";
 import { vi } from "vitest";
 
 import { Excalidraw } from "../index";
@@ -60,6 +60,24 @@ const drawStroke = (x: number, y: number) => {
   return { afterDown, afterMoves, afterUp: staticPaints() };
 };
 
+const onChange = vi.fn();
+
+/** the canvas a stroke in progress is drawn on */
+const strokeCanvasPaints = () => {
+  const strokeCanvas = Array.from(
+    document.querySelectorAll<HTMLCanvasElement>("canvas.excalidraw__canvas"),
+  ).find(
+    (element) =>
+      element !== h.app.canvas && element !== GlobalTestState.interactiveCanvas,
+  )!;
+  expect(strokeCanvas).toBeTruthy();
+  return (
+    strokeCanvas.getContext("2d") as unknown as {
+      clearRect: { mock: { calls: unknown[] } };
+    }
+  ).clearRect.mock.calls.length;
+};
+
 describe("static canvas during handwriting", () => {
   beforeEach(async () => {
     vi.useFakeTimers({
@@ -71,7 +89,8 @@ describe("static canvas during handwriting", () => {
         "Date",
       ],
     });
-    await render(<Excalidraw />);
+    onChange.mockClear();
+    await render(<Excalidraw onChange={onChange} />);
     const elements = [];
     for (let index = 0; index < ELEMENT_COUNT; index++) {
       elements.push(
@@ -146,20 +165,7 @@ describe("static canvas during handwriting", () => {
     fireEvent.pointerDown(canvas(), pointer(100, 100));
     fireEvent.pointerMove(canvas(), pointer(110, 104));
     flushFrame();
-    const strokeCanvas = Array.from(
-      document.querySelectorAll<HTMLCanvasElement>("canvas.excalidraw__canvas"),
-    ).find(
-      (element) =>
-        element !== h.app.canvas &&
-        element !== GlobalTestState.interactiveCanvas,
-    )!;
-    expect(strokeCanvas).toBeTruthy();
-    const paints = () =>
-      (
-        strokeCanvas.getContext("2d") as unknown as {
-          clearRect: { mock: { calls: unknown[] } };
-        }
-      ).clearRect.mock.calls.length;
+    const paints = strokeCanvasPaints;
     const before = paints();
 
     const pointCount = () =>
@@ -179,6 +185,64 @@ describe("static canvas during handwriting", () => {
     act(() => {
       vi.runOnlyPendingTimers();
     });
+  });
+
+  it("draws the moving stroke without rendering the editor for it", () => {
+    fireEvent.pointerDown(canvas(), pointer(100, 100));
+    fireEvent.pointerMove(canvas(), pointer(105, 102));
+    flushFrame();
+    const rendersBefore = onChange.mock.calls.length;
+    const paintsBefore = strokeCanvasPaints();
+    for (let step = 1; step <= 6; step++) {
+      fireEvent.pointerMove(canvas(), pointer(105 + step * 5, 102 + step));
+      flushFrame();
+    }
+    expect(
+      (h.state.newElement as ExcalidrawFreeDrawElement).points,
+    ).toHaveLength(8);
+    expect(strokeCanvasPaints() - paintsBefore).toBe(6);
+    expect(onChange.mock.calls.length).toBe(rendersBefore);
+
+    fireEvent.pointerUp(canvas(), pointer(135, 108));
+    fireEvent.pointerUp(window, pointer(135, 108));
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    // the host hears of the finished stroke
+    expect(onChange.mock.calls.length).toBeGreaterThan(rendersBefore);
+  });
+
+  it("draws the points predicted for the pen without keeping them", () => {
+    fireEvent.pointerDown(canvas(), pointer(100, 100));
+    fireEvent.pointerMove(canvas(), pointer(105, 102));
+    flushFrame();
+    const paintsBefore = strokeCanvasPaints();
+
+    const move = createEvent.pointerMove(canvas(), pointer(120, 110));
+    Object.assign(move, {
+      getPredictedEvents: () => [pointer(130, 116), pointer(140, 122)],
+    });
+    fireEvent(canvas(), move);
+    flushFrame();
+    expect(strokeCanvasPaints()).toBeGreaterThan(paintsBefore);
+    expect((h.state.newElement as ExcalidrawFreeDrawElement).points).toEqual([
+      [0, 0],
+      [5, 2],
+      [20, 10],
+    ]);
+
+    fireEvent.pointerUp(canvas(), pointer(121, 111));
+    fireEvent.pointerUp(window, pointer(121, 111));
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    const stroke = h.elements[h.elements.length - 1];
+    expect((stroke as ExcalidrawFreeDrawElement).points).toEqual([
+      [0, 0],
+      [5, 2],
+      [20, 10],
+      [21, 11],
+    ]);
   });
 
   it("repaints everything when a stroke is undone", () => {

@@ -104,10 +104,43 @@ export const renderNewElementSceneThrottled = throttleRAF(
   },
 );
 
+/** What each element in progress was last drawn with, and where. */
+const newElementScenes = new WeakMap<object, NewElementSceneRenderConfig>();
+
+/** Called once the canvas an element in progress was drawn on is let go. */
+export const forgetNewElementScene = (
+  newElement: NonNullable<NewElementSceneRenderConfig["newElement"]>,
+) => {
+  newElementScenes.delete(newElement);
+};
+
+/**
+ * Draws an element in progress again where it was last drawn, as `shown`:
+ * the element as it is now, or a copy of it to show in its place. A pen
+ * stroke grows on every frame, and this spares rendering the editor for it.
+ *
+ * @returns false when there is nothing to draw it on yet
+ */
+export const repaintNewElement = (
+  newElement: NonNullable<NewElementSceneRenderConfig["newElement"]>,
+  shown: NonNullable<NewElementSceneRenderConfig["newElement"]> = newElement,
+) => {
+  const scene = newElementScenes.get(newElement);
+  if (!scene?.canvas?.isConnected) {
+    return false;
+  }
+  renderNewElementSceneThrottled.cancel();
+  _renderNewElementScene({ ...scene, newElement: shown });
+  return true;
+};
+
 export const renderNewElementScene = (
   renderConfig: NewElementSceneRenderConfig,
   throttle?: boolean,
 ) => {
+  if (renderConfig.newElement) {
+    newElementScenes.set(renderConfig.newElement, renderConfig);
+  }
   if (throttle) {
     renderNewElementSceneThrottled(renderConfig);
     return;

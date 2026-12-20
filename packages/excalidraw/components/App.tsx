@@ -56,6 +56,7 @@ import {
   sceneCoordsToViewportCoords,
   tupleToCoors,
   viewportCoordsToSceneCoords,
+  getSizeFromPoints,
   wrapEvent,
   updateObject,
   isTransparent,
@@ -407,6 +408,7 @@ import { isSidebarDockedAtom } from "./Sidebar/Sidebar";
 import { hideTooltip } from "./Tooltip";
 import { StaticCanvas, InteractiveCanvas } from "./canvases";
 import NewElementCanvas from "./canvases/NewElementCanvas";
+import { repaintNewElement } from "../renderer/renderNewElementScene";
 import { isPointHittingLink } from "./hyperlink/helpers";
 import { AppHost } from "./App.host";
 import { CursorHint, CursorHints } from "./CursorHint";
@@ -517,6 +519,15 @@ const isForeignTouch = (
 
 /** screen px between the coalesced samples kept for a freedraw stroke */
 const FREEDRAW_COALESCED_MIN_DISTANCE = 1;
+
+/**
+ * While a stroke is drawn straight onto its canvas, how often the editor is
+ * still rendered for it, in ms. The host hears of the stroke through it.
+ */
+const FREEDRAW_EDITOR_RENDER_INTERVAL = 200;
+
+/** How many of the points the browser predicts for a pen are drawn ahead. */
+const FREEDRAW_PREDICTED_POINTS = 3;
 
 const gesture: Gesture = {
   pointers: new Map(),
@@ -9986,6 +9997,7 @@ class App extends React.Component<AppProps, AppState> {
     // The browser coalesces a fast pen's samples into one pointermove per
     // frame; a freedraw stroke takes all of them rather than the last one.
     let pendingFreedrawSamples: PointerEvent[] = [];
+    let lastStrokeEditorRender = 0;
     const onMove = withBatchedUpdatesThrottled((event: PointerEvent) => {
       const freedrawSamples = pendingFreedrawSamples;
       pendingFreedrawSamples = [];
@@ -10381,13 +10393,32 @@ class App extends React.Component<AppProps, AppState> {
               },
             );
 
-            // drawn within this animation frame: left to React's scheduler,
-            // the stroke would trail the pen by one more frame
-            flushSync(() => {
+            // Drawn within this animation frame, straight onto its canvas:
+            // rendering the editor for every frame of a stroke costs more
+            // than drawing it, and left to React's scheduler the stroke
+            // would trail the pen by one more frame.
+            const now = performance.now();
+            if (
+              !repaintNewElement(
+                newElement,
+                this.withPredictedPoints(newElement, event),
+              )
+            ) {
+              lastStrokeEditorRender = now;
+              flushSync(() => {
+                this.setState({
+                  newElement,
+                });
+              });
+            } else if (
+              now - lastStrokeEditorRender >
+              FREEDRAW_EDITOR_RENDER_INTERVAL
+            ) {
+              lastStrokeEditorRender = now;
               this.setState({
                 newElement,
               });
-            });
+            }
           }
         } else if (isLinearElement(newElement) && !newElement.isDeleted) {
           pointerDownState.drag.hasOccurred = true;
@@ -10478,6 +10509,47 @@ class App extends React.Component<AppProps, AppState> {
       flush: onMove.flush,
       cancel: onMove.cancel,
     });
+  }
+
+  /**
+   * The stroke as it is drawn while the pen moves: with the points the
+   * browser predicts for the pen, which make up for part of the time a
+   * frame takes to reach the screen. They are only ever drawn, the stroke
+   * itself is made of the points the pen went through.
+   */
+  private withPredictedPoints(
+    stroke: NonDeleted<ExcalidrawFreeDrawElement>,
+    event: PointerEvent,
+  ): NonDeleted<ExcalidrawFreeDrawElement> {
+    if (
+      event.pointerType !== "pen" ||
+      window.EXCALIDRAW_PEN_PREDICTION === false
+    ) {
+      return stroke;
+    }
+    const predicted = event
+      .getPredictedEvents?.()
+      .slice(0, FREEDRAW_PREDICTED_POINTS);
+    if (!predicted?.length) {
+      return stroke;
+    }
+    const strokeOptions = this.state.currentStrokeOptions; //zsviczian
+    const points = [...stroke.points];
+    const pressures = stroke.simulatePressure
+      ? stroke.pressures
+      : [...stroke.pressures];
+    for (const sample of predicted) {
+      const coords = viewportCoordsToSceneCoords(sample, this.state);
+      points.push(
+        pointFrom<LocalPoint>(coords.x - stroke.x, coords.y - stroke.y),
+      );
+      if (!stroke.simulatePressure) {
+        (pressures as number[]).push(
+          strokeOptions?.constantPressure ? 1 : sample.pressure, //zsviczian
+        );
+      }
+    }
+    return { ...stroke, ...getSizeFromPoints(points), points, pressures };
   }
 
   // Returns whether the pointer move happened over either scrollbar

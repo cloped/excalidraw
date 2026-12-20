@@ -118,7 +118,7 @@ describe("pen mode palm rejection", () => {
     const start = getViewport();
     fireEvent.pointerDown(canvas(), pen(100, 100));
     for (let x = 110; x <= 160; x += 10) {
-      fireEvent.pointerMove(window, pen(x, 100));
+      fireEvent.pointerMove(canvas(), pen(x, 100));
       flushFrame();
     }
 
@@ -126,9 +126,8 @@ describe("pen mode palm rejection", () => {
     // still down
     fireEvent.pointerDown(canvas(), touch(21, 600, 500));
     fireEvent.pointerMove(canvas(), touch(21, 610, 520));
-    fireEvent.pointerMove(window, touch(21, 610, 520));
     flushFrame();
-    fireEvent.pointerMove(window, pen(170, 100));
+    fireEvent.pointerMove(canvas(), pen(170, 100));
     flushFrame();
     fireEvent.pointerUp(canvas(), touch(21, 610, 520));
     fireEvent.pointerUp(window, touch(21, 610, 520));
@@ -136,7 +135,7 @@ describe("pen mode palm rejection", () => {
     // the stroke is still being drawn
     expect(h.state.newElement?.type).toBe("freedraw");
 
-    fireEvent.pointerMove(window, pen(180, 100));
+    fireEvent.pointerMove(canvas(), pen(180, 100));
     flushFrame();
     fireEvent.pointerUp(canvas(), pen(190, 100));
     fireEvent.pointerUp(window, pen(190, 100));
@@ -150,14 +149,14 @@ describe("pen mode palm rejection", () => {
 
   it("a canceled palm touch does not end the pen stroke", () => {
     fireEvent.pointerDown(canvas(), pen(100, 100));
-    fireEvent.pointerMove(window, pen(120, 100));
+    fireEvent.pointerMove(canvas(), pen(120, 100));
     flushFrame();
 
     fireEvent.pointerDown(canvas(), touch(22, 600, 500));
     fireEvent.pointerCancel(canvas(), touch(22, 600, 500));
     expect(h.state.newElement?.type).toBe("freedraw");
 
-    fireEvent.pointerMove(window, pen(140, 100));
+    fireEvent.pointerMove(canvas(), pen(140, 100));
     flushFrame();
     fireEvent.pointerUp(canvas(), pen(150, 100));
     fireEvent.pointerUp(window, pen(150, 100));
@@ -179,10 +178,8 @@ describe("pen mode palm rejection", () => {
       fireEvent.pointerDown(canvas(), pen(100, 100));
       for (let x = 110; x <= 150; x += 10) {
         fireEvent.pointerMove(canvas(), pen(x, 100));
-        fireEvent.pointerMove(window, pen(x, 100));
         // the resting palm shifts as the hand writes
         fireEvent.pointerMove(canvas(), touch(31, 600 + x / 10, 500));
-        fireEvent.pointerMove(window, touch(31, 600 + x / 10, 500));
         flushFrame();
       }
       fireEvent.pointerUp(canvas(), pen(160, 100));
@@ -206,7 +203,7 @@ describe("pen mode palm rejection", () => {
 
   it("a touch right after the pen lifts is the palm, a later one pans", () => {
     fireEvent.pointerDown(canvas(), pen(100, 100));
-    fireEvent.pointerMove(window, pen(120, 100));
+    fireEvent.pointerMove(canvas(), pen(120, 100));
     flushFrame();
     fireEvent.pointerUp(canvas(), pen(130, 100));
     fireEvent.pointerUp(window, pen(130, 100));
@@ -215,7 +212,7 @@ describe("pen mode palm rejection", () => {
     // between two strokes the hand slides
     vi.setSystemTime(Date.now() + 100);
     fireEvent.pointerDown(canvas(), touch(41, 600, 500));
-    fireEvent.pointerMove(window, touch(41, 650, 540));
+    fireEvent.pointerMove(canvas(), touch(41, 650, 540));
     flushFrame();
     fireEvent.pointerUp(canvas(), touch(41, 650, 540));
     fireEvent.pointerUp(window, touch(41, 650, 540));
@@ -224,7 +221,7 @@ describe("pen mode palm rejection", () => {
     // a deliberate finger pan once the pen is gone
     vi.setSystemTime(Date.now() + 2000);
     fireEvent.pointerDown(canvas(), touch(42, 600, 500));
-    fireEvent.pointerMove(window, touch(42, 650, 540));
+    fireEvent.pointerMove(canvas(), touch(42, 650, 540));
     flushFrame();
     fireEvent.pointerUp(canvas(), touch(42, 650, 540));
     fireEvent.pointerUp(window, touch(42, 650, 540));
@@ -234,7 +231,7 @@ describe("pen mode palm rejection", () => {
 
   it("a pen whose release was lost does not block the fingers", () => {
     fireEvent.pointerDown(canvas(), pen(100, 100));
-    fireEvent.pointerMove(window, pen(120, 100));
+    fireEvent.pointerMove(canvas(), pen(120, 100));
     flushFrame();
     // no pointerup arrives; the pen is next seen hovering
     fireEvent.pointerMove(canvas(), { ...pen(130, 100), buttons: 0 });
@@ -248,7 +245,7 @@ describe("pen mode palm rejection", () => {
     const start = getViewport();
 
     fireEvent.pointerDown(canvas(), touch(71, 600, 500));
-    fireEvent.pointerMove(window, touch(71, 630, 500));
+    fireEvent.pointerMove(canvas(), touch(71, 630, 500));
     flushFrame();
     fireEvent.pointerUp(canvas(), touch(71, 630, 500));
     fireEvent.pointerUp(window, touch(71, 630, 500));
@@ -262,9 +259,7 @@ describe("pen mode palm rejection", () => {
     fireEvent.pointerDown(canvas(), touch(81, 300, 300));
     fireEvent.pointerDown(canvas(), touch(82, 400, 300));
     fireEvent.pointerMove(canvas(), touch(81, 250, 300));
-    fireEvent.pointerMove(window, touch(81, 250, 300));
     fireEvent.pointerMove(canvas(), touch(82, 450, 300));
-    fireEvent.pointerMove(window, touch(82, 450, 300));
     flushFrame();
     fireEvent.pointerUp(canvas(), touch(81, 250, 300));
     fireEvent.pointerUp(window, touch(81, 250, 300));
@@ -278,10 +273,10 @@ describe("pen mode palm rejection", () => {
     vi.setSystemTime(Date.now() + 5000);
     const start = getViewport();
     fireEvent.pointerDown(canvas(), touch(51, 600, 500));
-    fireEvent.pointerMove(window, touch(51, 620, 500));
+    fireEvent.pointerMove(canvas(), touch(51, 620, 500));
     flushFrame();
     // the pen hovers in the other hand
-    fireEvent.pointerMove(window, { ...pen(100, 100), buttons: 0 });
+    fireEvent.pointerMove(canvas(), { ...pen(100, 100), buttons: 0 });
     flushFrame();
     fireEvent.pointerUp(canvas(), touch(51, 620, 500));
     fireEvent.pointerUp(window, touch(51, 620, 500));

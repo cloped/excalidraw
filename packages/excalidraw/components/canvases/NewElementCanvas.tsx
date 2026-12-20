@@ -5,7 +5,10 @@ import type { NonDeletedSceneElementsMap } from "@excalidraw/element/types";
 import type { RoughCanvas } from "@excalidraw/sloppy";
 
 import { isRenderThrottlingEnabled } from "../../reactUtils";
-import { renderNewElementScene } from "../../renderer/renderNewElementScene";
+import {
+  forgetNewElementScene,
+  renderNewElementScene,
+} from "../../renderer/renderNewElementScene";
 
 import type {
   RenderableElementsMap,
@@ -44,6 +47,8 @@ const NewElementCanvas = (props: NewElementCanvasProps) => {
       },
       isRenderThrottlingEnabled(),
     );
+    const { newElement } = props;
+    return () => forgetNewElementScene(newElement);
   });
 
   return (
