@@ -140,6 +140,51 @@ describe("static canvas during handwriting", () => {
     expect(afterUp.backgrounds).toBe(afterChange.backgrounds);
   });
 
+  it("repaints everything when a stroke is undone", () => {
+    drawStroke(100, 100);
+    const before = staticPaints();
+    const count = h.elements.filter((element) => !element.isDeleted).length;
+    act(() => {
+      h.app.actionManager.executeAction(h.app.actionManager.actions.undo);
+    });
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    expect(h.elements.filter((element) => !element.isDeleted).length).toBe(
+      count - 1,
+    );
+    const afterUndo = staticPaints();
+    expect(afterUndo.backgrounds).toBeGreaterThan(before.backgrounds);
+    expect(afterUndo.elements - before.elements).toBeGreaterThanOrEqual(
+      ELEMENT_COUNT,
+    );
+  });
+
+  it("repaints everything for a highlighter stroke, which goes underneath", () => {
+    API.setAppState({
+      currentStrokeOptions: { highlighter: true } as any,
+    });
+    const before = staticPaints();
+    drawStroke(100, 100);
+    const afterStroke = staticPaints();
+    expect(h.elements[0].type).toBe("freedraw");
+    expect(h.elements[0].customData?.strokeOptions?.highlighter).toBe(true);
+    expect(afterStroke.elements - before.elements).toBeGreaterThanOrEqual(
+      ELEMENT_COUNT,
+    );
+  });
+
+  it("repaints everything after the app was in the background", () => {
+    drawStroke(100, 100);
+    const before = staticPaints();
+    document.dispatchEvent(new Event("visibilitychange"));
+    const { afterUp } = drawStroke(200, 100);
+    expect(afterUp.backgrounds).toBeGreaterThan(before.backgrounds);
+    expect(afterUp.elements - before.elements).toBeGreaterThanOrEqual(
+      ELEMENT_COUNT,
+    );
+  });
+
   it("repaints everything when the view moves between strokes", () => {
     drawStroke(100, 100);
     const before = staticPaints();

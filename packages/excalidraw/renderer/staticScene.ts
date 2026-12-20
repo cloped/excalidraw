@@ -768,9 +768,30 @@ type StaticScenePaint = {
   scale: number;
   width: number;
   height: number;
+  timesHidden: number;
 };
 
 const staticScenePaints = new WeakMap<HTMLCanvasElement, StaticScenePaint>();
+
+/**
+ * How many times each document went out of view. The system may discard a
+ * canvas' picture while the app is in the background, so what was painted
+ * before then is not relied upon.
+ */
+const timesHidden = new WeakMap<Document, { count: number }>();
+
+const getTimesHidden = (ownerDocument: Document) => {
+  let hidden = timesHidden.get(ownerDocument);
+  if (!hidden) {
+    const counter = { count: 0 };
+    hidden = counter;
+    timesHidden.set(ownerDocument, counter);
+    ownerDocument.addEventListener("visibilitychange", () => {
+      counter.count++;
+    });
+  }
+  return hidden.count;
+};
 
 const recordStaticScenePaint = (config: StaticSceneRenderConfig) => {
   const { remoteTransforms, elementRenderOverrides } = config.renderConfig;
@@ -804,6 +825,7 @@ const recordStaticScenePaint = (config: StaticSceneRenderConfig) => {
     scale: config.scale,
     width: config.canvas.width,
     height: config.canvas.height,
+    timesHidden: getTimesHidden(config.canvas.ownerDocument),
   });
 };
 
@@ -828,6 +850,8 @@ const paintFinishedStrokesOnTop = (config: StaticSceneRenderConfig) => {
     last.scale !== config.scale ||
     last.width !== canvas.width ||
     last.height !== canvas.height ||
+    last.timesHidden !== getTimesHidden(canvas.ownerDocument) ||
+    canvas.getContext("2d")?.isContextLost?.() ||
     renderConfig.isExporting ||
     renderConfig.isHighlighterPenDrawing ||
     renderConfig.clipToFrame ||
