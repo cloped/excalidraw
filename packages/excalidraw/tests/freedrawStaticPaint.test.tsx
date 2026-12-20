@@ -245,6 +245,53 @@ describe("static canvas during handwriting", () => {
     ]);
   });
 
+  it("cuts short a prediction that leaves the stroke's course", () => {
+    const shown = vi.spyOn(h.app as any, "withPredictedPoints");
+    const lastShown = () =>
+      (
+        shown.mock.results[shown.mock.results.length - 1]
+          .value as ExcalidrawFreeDrawElement
+      ).points;
+    const penMove = (x: number, y: number, predicted: [number, number][]) => {
+      const move = createEvent.pointerMove(canvas(), pointer(x, y));
+      Object.assign(move, {
+        getPredictedEvents: () => predicted.map(([px, py]) => pointer(px, py)),
+      });
+      fireEvent(canvas(), move);
+      flushFrame();
+    };
+
+    fireEvent.pointerDown(canvas(), pointer(100, 100));
+    penMove(105, 102, []);
+    // the pen travelled (20, 10) lately: the second point is further off
+    penMove(120, 110, [
+      [130, 116],
+      [150, 128],
+    ]);
+    expect(lastShown()).toEqual([
+      [0, 0],
+      [5, 2],
+      [20, 10],
+      [30, 16],
+    ]);
+
+    // a prediction that turns back on the stroke
+    penMove(125, 113, [[110, 104]]);
+    expect(lastShown()).toHaveLength(4);
+    expect(lastShown()[3]).toEqual([25, 13]);
+
+    // one that jumps away
+    penMove(130, 116, [[400, 380]]);
+    expect(lastShown()).toHaveLength(5);
+
+    fireEvent.pointerUp(canvas(), pointer(131, 117));
+    fireEvent.pointerUp(window, pointer(131, 117));
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    shown.mockRestore();
+  });
+
   it("repaints everything when a stroke is undone", () => {
     drawStroke(100, 100);
     const before = staticPaints();

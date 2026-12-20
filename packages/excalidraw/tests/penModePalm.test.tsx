@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent } from "@testing-library/react";
+import { createEvent, fireEvent } from "@testing-library/react";
 import { vi } from "vitest";
 
 import { Excalidraw } from "../index";
@@ -164,6 +164,61 @@ describe("pen mode palm rejection", () => {
     const strokes = freedrawElements();
     expect(strokes).toHaveLength(1);
     expect(maxAbsX(strokes[0])).toBeLessThanOrEqual(50);
+  });
+
+  it("draws no predicted points while the palm is down or has just lifted", () => {
+    const shown = vi.spyOn(h.app as any, "withPredictedPoints");
+    const pointsShown = () =>
+      (
+        shown.mock.results[shown.mock.results.length - 1]
+          .value as ExcalidrawFreeDrawElement
+      ).points.length;
+    const penMove = (x: number) => {
+      const move = createEvent.pointerMove(canvas(), pen(x, 100));
+      Object.assign(move, {
+        getPredictedEvents: () => [pen(x + 4, 100)],
+      });
+      fireEvent(canvas(), move);
+      // one frame, and no further into the future than that
+      act(() => {
+        vi.advanceTimersByTime(17);
+      });
+    };
+    const strokePoints = () =>
+      (h.state.newElement as ExcalidrawFreeDrawElement).points.length;
+
+    fireEvent.pointerDown(canvas(), pen(100, 100));
+    penMove(110);
+    penMove(120);
+    // the pen alone: the predicted point is drawn
+    expect(pointsShown()).toBe(strokePoints() + 1);
+
+    // the palm lands and slides
+    fireEvent.pointerDown(canvas(), touch(41, 600, 500));
+    penMove(130);
+    expect(pointsShown()).toBe(strokePoints());
+    fireEvent.pointerMove(canvas(), touch(41, 610, 505));
+    penMove(140);
+    expect(pointsShown()).toBe(strokePoints());
+
+    // and lifts: the pen's samples take a moment to settle
+    const liftedAt = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(liftedAt);
+    fireEvent.pointerUp(canvas(), touch(41, 610, 505));
+    fireEvent.pointerUp(window, touch(41, 610, 505));
+    clock.mockReturnValue(liftedAt + 100);
+    penMove(150);
+    expect(pointsShown()).toBe(strokePoints());
+
+    clock.mockReturnValue(liftedAt + 200);
+    penMove(160);
+    expect(pointsShown()).toBe(strokePoints() + 1);
+
+    fireEvent.pointerUp(canvas(), pen(170, 100));
+    fireEvent.pointerUp(window, pen(170, 100));
+    expect(freedrawElements()).toHaveLength(1);
+    shown.mockRestore();
+    clock.mockRestore();
   });
 
   it.each([true, false])(

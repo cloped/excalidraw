@@ -529,6 +529,16 @@ const FREEDRAW_EDITOR_RENDER_INTERVAL = 200;
 /** How many of the points the browser predicts for a pen are drawn ahead. */
 const FREEDRAW_PREDICTED_POINTS = 3;
 
+/**
+ * How long after a palm leaves the screen the pen's predicted points are
+ * still left out, in ms. A palm landing, sliding or lifting unsettles the
+ * pen's samples, and what is predicted from them.
+ */
+const FREEDRAW_PREDICTION_PALM_COOLDOWN = 150;
+
+/** The stroke's last segments a prediction is held up against. */
+const FREEDRAW_PREDICTION_REFERENCE_SEGMENTS = 3;
+
 const gesture: Gesture = {
   pointers: new Map(),
   lastCenter: null,
@@ -676,6 +686,8 @@ class App extends React.Component<AppProps, AppState> {
   private lastPenUpTime = 0;
   /** touches taken for the palm; ignored until they lift */
   private rejectedTouchPointerIds = new Set<number>();
+  /** when a rejected palm touch last left the screen, by performance.now() */
+  private lastPalmLiftTime = -Infinity;
   /**
    * the handle of the resize in progress while `state.isResizing` — for UI
    * that words itself by handle (a sticky note's corners resize
@@ -8926,6 +8938,7 @@ class App extends React.Component<AppProps, AppState> {
     event: React.PointerEvent<HTMLCanvasElement>,
   ) => {
     if (this.rejectedTouchPointerIds.delete(event.pointerId)) {
+      this.lastPalmLiftTime = performance.now();
       return;
     }
     this.trackPenPress(event);
@@ -8937,6 +8950,7 @@ class App extends React.Component<AppProps, AppState> {
     event: React.PointerEvent<HTMLCanvasElement>,
   ) => {
     if (this.rejectedTouchPointerIds.delete(event.pointerId)) {
+      this.lastPalmLiftTime = performance.now();
       return;
     }
     this.trackPenPress(event);
@@ -10516,6 +10530,11 @@ class App extends React.Component<AppProps, AppState> {
    * browser predicts for the pen, which make up for part of the time a
    * frame takes to reach the screen. They are only ever drawn, the stroke
    * itself is made of the points the pen went through.
+   *
+   * A prediction is only as good as the samples it is made from, so none
+   * is drawn while a palm is on the screen or has just left it, and one
+   * that leaves the stroke's recent course is cut short: it may reach no
+   * further than the pen lately travelled, and may not turn back.
    */
   private withPredictedPoints(
     stroke: NonDeleted<ExcalidrawFreeDrawElement>,
@@ -10523,8 +10542,26 @@ class App extends React.Component<AppProps, AppState> {
   ): NonDeleted<ExcalidrawFreeDrawElement> {
     if (
       event.pointerType !== "pen" ||
-      window.EXCALIDRAW_PEN_PREDICTION === false
+      window.EXCALIDRAW_PEN_PREDICTION === false ||
+      this.rejectedTouchPointerIds.size > 0 ||
+      performance.now() - this.lastPalmLiftTime <
+        FREEDRAW_PREDICTION_PALM_COOLDOWN
     ) {
+      return stroke;
+    }
+    // where the pen is, and where it was a few segments ago
+    const last = stroke.points[stroke.points.length - 1];
+    const reference =
+      stroke.points[
+        Math.max(
+          0,
+          stroke.points.length - 1 - FREEDRAW_PREDICTION_REFERENCE_SEGMENTS,
+        )
+      ];
+    const courseX = last[0] - reference[0];
+    const courseY = last[1] - reference[1];
+    const reach = Math.hypot(courseX, courseY);
+    if (reach === 0) {
       return stroke;
     }
     const predicted = event
@@ -10540,6 +10577,14 @@ class App extends React.Component<AppProps, AppState> {
       : [...stroke.pressures];
     for (const sample of predicted) {
       const coords = viewportCoordsToSceneCoords(sample, this.state);
+      const aheadX = coords.x - stroke.x - last[0];
+      const aheadY = coords.y - stroke.y - last[1];
+      if (
+        Math.hypot(aheadX, aheadY) > reach ||
+        aheadX * courseX + aheadY * courseY < 0
+      ) {
+        break;
+      }
       points.push(
         pointFrom<LocalPoint>(coords.x - stroke.x, coords.y - stroke.y),
       );
@@ -10548,6 +10593,9 @@ class App extends React.Component<AppProps, AppState> {
           strokeOptions?.constantPressure ? 1 : sample.pressure, //zsviczian
         );
       }
+    }
+    if (points.length === stroke.points.length) {
+      return stroke;
     }
     return { ...stroke, ...getSizeFromPoints(points), points, pressures };
   }
