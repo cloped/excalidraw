@@ -1472,6 +1472,9 @@ export type AppClassProperties = {
 };
 
 export type PointerDownState = Readonly<{
+  // The pointer that started the interaction
+  pointerId: number;
+  pointerType: string;
   // The first position at which pointerDown happened
   origin: Readonly<{ x: number; y: number }>;
   // Same as "origin" but snapped to the grid, if grid is on

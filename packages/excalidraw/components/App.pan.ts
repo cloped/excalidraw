@@ -145,6 +145,16 @@ export class AppPan {
     if (!this.secondary) {
       app.cursor.set(CURSOR_TYPE.GRABBING);
     }
+    // a finger pan follows that finger only: a hovering pen or a resting
+    // palm sends pointer moves of its own to the window
+    const touchPointerId =
+      "pointerType" in event && event.pointerType === "touch"
+        ? event.pointerId
+        : null;
+    const isOtherPointer = (event: Event) =>
+      touchPointerId !== null &&
+      "pointerId" in event &&
+      event.pointerId !== touchPointerId;
     const { clientX: startX, clientY: startY } = event;
     let { clientX: lastX, clientY: lastY } = event;
     const onPointerMove = withBatchedUpdatesThrottled((event: PointerEvent) => {
@@ -220,9 +230,17 @@ export class AppPan {
         scrollY: state.scrollY - deltaY / state.zoom.value,
       }));
     }, app.ownerWindow);
+    const onWindowPointerMove = (event: PointerEvent) => {
+      if (!isOtherPointer(event)) {
+        onPointerMove(event);
+      }
+    };
     this.pendingMoveFlush = onPointerMove.flush;
     const teardown = withBatchedUpdates(
       (upEvent?: PointerEvent | FocusEvent) => {
+        if (upEvent?.type === EVENT.POINTER_UP && isOtherPointer(upEvent)) {
+          return;
+        }
         const { secondary } = this;
         this.teardown = null;
         this.pendingMoveFlush = null;
@@ -254,7 +272,10 @@ export class AppPan {
             app.viewport.releaseOverscroll();
           },
         );
-        app.ownerWindow.removeEventListener(EVENT.POINTER_MOVE, onPointerMove);
+        app.ownerWindow.removeEventListener(
+          EVENT.POINTER_MOVE,
+          onWindowPointerMove,
+        );
         app.ownerWindow.removeEventListener(EVENT.POINTER_UP, teardown);
         app.ownerWindow.removeEventListener(EVENT.BLUR, teardown);
         onPointerMove.flush();
@@ -281,7 +302,7 @@ export class AppPan {
     );
     this.teardown = teardown;
     app.ownerWindow.addEventListener(EVENT.BLUR, teardown);
-    app.ownerWindow.addEventListener(EVENT.POINTER_MOVE, onPointerMove, {
+    app.ownerWindow.addEventListener(EVENT.POINTER_MOVE, onWindowPointerMove, {
       passive: true,
     });
     app.ownerWindow.addEventListener(EVENT.POINTER_UP, teardown);

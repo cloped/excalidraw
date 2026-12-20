@@ -504,6 +504,20 @@ const GOOGLE_DRIVE_AUTOPLAYED = new WeakSet<HTMLIFrameElement>();
 
 const MAX_EMBEDDABLE_VIEWPORT_SCALE = 4;
 
+/** how long after the pen lifts a new touch still counts as the palm */
+const PALM_REJECTION_GRACE_PERIOD = 400; // ms
+/** a pressed pen that has gone silent this long lost its release event */
+const PEN_PRESS_STALE_TIMEOUT = 5000; // ms
+
+/** a touch (the palm) during an interaction the pen started */
+const isForeignTouch = (
+  pointerDownState: PointerDownState,
+  event: PointerEvent,
+) => pointerDownState.pointerType === "pen" && event.pointerType === "touch";
+
+/** screen px between the coalesced samples kept for a freedraw stroke */
+const FREEDRAW_COALESCED_MIN_DISTANCE = 1;
+
 const gesture: Gesture = {
   pointers: new Map(),
   lastCenter: null,
@@ -643,6 +657,14 @@ class App extends React.Component<AppProps, AppState> {
 
   hitLinkElement?: NonDeletedExcalidrawElement;
   lastPointerDownEvent: React.PointerEvent<HTMLElement> | null = null;
+  /** pen-mode palm rejection: the pen currently pressed on the canvas */
+  private activePenPointerId: number | null = null;
+  /** when the pen was last seen pressed (down or moving) */
+  private lastPenPressTime = 0;
+  /** when the pen last lifted */
+  private lastPenUpTime = 0;
+  /** touches taken for the palm; ignored until they lift */
+  private rejectedTouchPointerIds = new Set<number>();
   /**
    * the handle of the resize in progress while `state.isResizing` — for UI
    * that words itself by handle (a sticky note's corners resize
@@ -4811,6 +4833,11 @@ class App extends React.Component<AppProps, AppState> {
       event.preventDefault();
     }
 
+    if (this.isPalmTouchLikely()) {
+      // the palm must not count as a (double) tap
+      return;
+    }
+
     if (!didTapTwice) {
       didTapTwice = true;
 
@@ -4881,6 +4908,7 @@ class App extends React.Component<AppProps, AppState> {
       });
     } else {
       gesture.pointers.clear();
+      this.rejectedTouchPointerIds.clear();
     }
   };
 
@@ -4985,6 +5013,8 @@ class App extends React.Component<AppProps, AppState> {
 
   removePointer = (event: React.PointerEvent<HTMLElement> | PointerEvent) => {
     this.contextMenu.resetLongPress();
+
+    this.trackPenPress(event);
 
     if (event.type === "pointercancel") {
       // the browser took the pointer over (scroll, palm rejection) — no
@@ -7615,6 +7645,10 @@ class App extends React.Component<AppProps, AppState> {
   private handleCanvasPointerMove = (
     event: React.PointerEvent<HTMLCanvasElement>,
   ) => {
+    if (this.isRejectedTouch(event)) {
+      return;
+    }
+    this.trackPenPress(event);
     if (!this.isInteractionEnabled()) {
       if (this.isToolSupported(this.state.activeTool.type)) {
         // keep broadcasting the pointer (`props.onPointerUpdate`) between
@@ -8317,9 +8351,96 @@ class App extends React.Component<AppProps, AppState> {
     }
   }
 
+  /**
+   * Whether a touch landing now belongs to the writing hand rather than to
+   * a finger: the pen is pressed, or it lifted a moment ago (the hand slides
+   * between strokes).
+   */
+  private isPalmTouchLikely = () => {
+    if (!this.state.penMode) {
+      return false;
+    }
+    const now = Date.now();
+    if (this.activePenPointerId !== null) {
+      if (now - this.lastPenPressTime <= PEN_PRESS_STALE_TIMEOUT) {
+        return true;
+      }
+      // the pen's release never reached us
+      this.activePenPointerId = null;
+    }
+    return now - this.lastPenUpTime <= PALM_REJECTION_GRACE_PERIOD;
+  };
+
+  /**
+   * Keeps track of whether the pen is pressed. Any pen event with no button
+   * held means it is not, whichever pointer id it carries: a release can be
+   * missed, and a hovering pen may come back under a new id.
+   */
+  private trackPenPress = (event: {
+    pointerId: number;
+    pointerType: string;
+    buttons: number;
+    type: string;
+  }) => {
+    if (this.activePenPointerId === null || event.pointerType !== "pen") {
+      return;
+    }
+    const isRelease =
+      event.pointerId === this.activePenPointerId &&
+      (event.type === "pointerup" || event.type === "pointercancel");
+    if (isRelease || event.buttons === 0) {
+      this.activePenPointerId = null;
+      this.lastPenUpTime = Date.now();
+    } else if (event.pointerId === this.activePenPointerId) {
+      this.lastPenPressTime = Date.now();
+    }
+  };
+
+  private isRejectedTouch = (event: {
+    pointerId: number;
+    pointerType: string;
+  }) =>
+    event.pointerType === "touch" &&
+    this.rejectedTouchPointerIds.has(event.pointerId);
+
+  /**
+   * Pen-mode palm rejection on pointerdown. Returns whether the event is a
+   * palm touch, which must not reach the editor at all.
+   */
+  private rejectPalmOnPointerDown = (
+    event: React.PointerEvent<HTMLElement>,
+  ): boolean => {
+    if (event.pointerType === "pen") {
+      this.activePenPointerId = event.pointerId;
+      this.lastPenPressTime = Date.now();
+      // the first pen contact turns pen mode on further down
+      if (this.state.penMode || !this.state.penDetected) {
+        // whatever already touches the screen is the hand holding the pen:
+        // it neither pans nor pinches from here on
+        for (const pointerId of gesture.pointers.keys()) {
+          this.rejectedTouchPointerIds.add(pointerId);
+        }
+        gesture.pointers.clear();
+        gesture.lastCenter =
+          gesture.initialDistance =
+          gesture.initialScale =
+            null;
+      }
+      return false;
+    }
+    if (event.pointerType === "touch" && this.isPalmTouchLikely()) {
+      this.rejectedTouchPointerIds.add(event.pointerId);
+      return true;
+    }
+    return false;
+  };
+
   private handleCanvasPointerDown = (
     event: React.PointerEvent<HTMLElement>,
   ) => {
+    if (this.rejectPalmOnPointerDown(event)) {
+      return;
+    }
     //zsviczian - begin
     const isInsideEmbeddableContainer = !!(
       event.target as Element | null
@@ -8766,6 +8887,10 @@ class App extends React.Component<AppProps, AppState> {
   private handleCanvasPointerCancel = (
     event: React.PointerEvent<HTMLCanvasElement>,
   ) => {
+    if (this.rejectedTouchPointerIds.delete(event.pointerId)) {
+      return;
+    }
+    this.trackPenPress(event);
     this.removePointer(event);
     this.maybeCleanupAfterMissingPointerUp(event.nativeEvent);
   };
@@ -8773,6 +8898,10 @@ class App extends React.Component<AppProps, AppState> {
   private handleCanvasPointerUp = (
     event: React.PointerEvent<HTMLCanvasElement>,
   ) => {
+    if (this.rejectedTouchPointerIds.delete(event.pointerId)) {
+      return;
+    }
+    this.trackPenPress(event);
     if (!this.isInteractionEnabled()) {
       if (this.isLinksEnabled() || this.isEmbedsEnabled()) {
         this.handleInteractiveContentPointerUp(event);
@@ -8836,6 +8965,11 @@ class App extends React.Component<AppProps, AppState> {
   private updateGestureOnPointerDown(
     event: React.PointerEvent<HTMLElement>,
   ): void {
+    if (event.pointerType === "pen") {
+      // a pen is never one half of a pinch: paired with the resting palm it
+      // would pan and zoom the canvas under the stroke
+      return;
+    }
     gesture.pointers.set(event.pointerId, {
       x: event.clientX,
       y: event.clientY,
@@ -8941,6 +9075,8 @@ class App extends React.Component<AppProps, AppState> {
     const isElbowArrowOnly = selectedElements.findIndex(isElbowArrow) === 0;
 
     return {
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
       origin,
       withCmdOrCtrl: event[KEYS.CTRL_OR_CMD],
       originInGrid: tupleToCoors(
@@ -9814,7 +9950,12 @@ class App extends React.Component<AppProps, AppState> {
   private onPointerMoveFromPointerDownHandler(
     pointerDownState: PointerDownState,
   ) {
-    return withBatchedUpdatesThrottled((event: PointerEvent) => {
+    // The browser coalesces a fast pen's samples into one pointermove per
+    // frame; a freedraw stroke takes all of them rather than the last one.
+    let pendingFreedrawSamples: PointerEvent[] = [];
+    const onMove = withBatchedUpdatesThrottled((event: PointerEvent) => {
+      const freedrawSamples = pendingFreedrawSamples;
+      pendingFreedrawSamples = [];
       //To avoid pointerMove canceling the selection of locked elements on mobile //zsviczian
       if (
         Boolean(this.state.contextMenu) ||
@@ -10159,28 +10300,46 @@ class App extends React.Component<AppProps, AppState> {
         }
 
         if (newElement.type === "freedraw") {
-          const points = newElement.points;
-          const dx = pointerCoords.x - newElement.x;
-          const dy = pointerCoords.y - newElement.y;
+          const strokeOptions = this.state.currentStrokeOptions; //zsviczian
+          const points = [...newElement.points];
+          const pressures = newElement.simulatePressure
+            ? newElement.pressures
+            : [...newElement.pressures];
+          // sub-pixel steps add nothing but weight to the stroke
+          const minDistance =
+            FREEDRAW_COALESCED_MIN_DISTANCE / this.state.zoom.value;
+          const samples =
+            freedrawSamples.length > 0 ? freedrawSamples : [event];
+          samples.forEach((sample, index) => {
+            const isLast = index === samples.length - 1;
+            const coords = isLast
+              ? pointerCoords
+              : viewportCoordsToSceneCoords(sample, this.state);
+            const dx = coords.x - newElement.x;
+            const dy = coords.y - newElement.y;
+            const lastPoint = points[points.length - 1];
+            if (lastPoint) {
+              const discardPoint = isLast
+                ? lastPoint[0] === dx && lastPoint[1] === dy
+                : Math.hypot(dx - lastPoint[0], dy - lastPoint[1]) <
+                  minDistance;
+              if (discardPoint) {
+                return;
+              }
+            }
+            points.push(pointFrom<LocalPoint>(dx, dy));
+            if (!newElement.simulatePressure) {
+              (pressures as number[]).push(
+                strokeOptions?.constantPressure ? 1 : sample.pressure, //zsviczian
+              );
+            }
+          });
 
-          const lastPoint = points.length > 0 && points[points.length - 1];
-          const discardPoint =
-            lastPoint && lastPoint[0] === dx && lastPoint[1] === dy;
-
-          if (!discardPoint) {
-            const strokeOptions = this.state.currentStrokeOptions; //zsviczian
-            const pressures = newElement.simulatePressure
-              ? newElement.pressures
-              : [
-                  //zsviczian
-                  ...newElement.pressures,
-                  strokeOptions?.constantPressure ? 1 : event.pressure,
-                ];
-
+          if (points.length > newElement.points.length) {
             this.scene.mutateElement(
               newElement,
               {
-                points: [...points, pointFrom<LocalPoint>(dx, dy)],
+                points,
                 pressures,
               },
               {
@@ -10257,6 +10416,31 @@ class App extends React.Component<AppProps, AppState> {
         pointerDownState,
       );
     }, this.ownerWindow);
+
+    // runs for every pointermove, ahead of the per-frame throttle
+    const onRawMove = (event: PointerEvent) => {
+      if (isForeignTouch(pointerDownState, event)) {
+        // the palm moving does not bend the pen's stroke
+        return;
+      }
+      this.trackPenPress(event);
+      if (
+        event.pointerType === "pen" &&
+        this.state.newElement?.type === "freedraw"
+      ) {
+        const coalesced = event.getCoalescedEvents?.();
+        if (coalesced && coalesced.length > 0) {
+          pendingFreedrawSamples.push(...coalesced);
+        } else {
+          pendingFreedrawSamples.push(event);
+        }
+      }
+      onMove(event);
+    };
+    return Object.assign(onRawMove, {
+      flush: onMove.flush,
+      cancel: onMove.cancel,
+    });
   }
 
   // Returns whether the pointer move happened over either scrollbar
@@ -10296,6 +10480,13 @@ class App extends React.Component<AppProps, AppState> {
     pointerDownState: PointerDownState,
   ): (event: PointerEvent) => void {
     return withBatchedUpdates((childEvent: PointerEvent) => {
+      if (
+        childEvent.type === "pointerup" &&
+        isForeignTouch(pointerDownState, childEvent)
+      ) {
+        // the palm lifting does not end the pen's stroke
+        return;
+      }
       const elementsMap = this.scene.getNonDeletedElementsMap();
 
       this.removePointer(childEvent);
